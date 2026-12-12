@@ -1,51 +1,154 @@
-# Nova — your personal AI voice assistant
+# Nova — free, open-source AI voice assistant for your computer
 
-**Nova** is a personal AI voice assistant built by [Weblitex](https://weblitex.com) (Umerkot, Sindh, Pakistan). It helps you get everyday work done on your own Windows PC — with your voice, in your language.
+**P1 clean rebuild (2026-12-05).** Nova is Muhammad's own project: a
+complete agent — Jarvis + assistant + agent team + system manager —
+built as **our own code, zero Mark-LVII code, MIT licence**. The
+running laptop Nova (Mark-LVII base) is a separate, personal build and
+is not touched by this project.
 
-> **Preview status:** this repository currently ships the **Nova v0.1.0 Preview** — the CLI core only. The full GUI voice agent (voice orb, avatar, live voice chat) is the next phase (P1) and is not in this release yet.
+## What Nova does
 
-## What's in the preview
+- **Voice-first control** — Gemini Live voice loop (mic in, audio out,
+  interruption, listening/thinking/speaking states) + text chat, always
+  in sync: everything spoken is typed in the chat board as it is spoken.
+- **39 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
+  free), file organizer, bulk rename, system cleanup, startup manager,
+  clipboard history, screen reader, battery/sleep/hibernate, reminders,
+  notes, memory, web search, YouTube, and more. See `TOOLS.md`.
+- **Agent team** — Director / Researcher / Builder / QA, with QA after
+  every step and an honest stop on failure.
+- **Daily engine** — morning brief 08:00, evening summary 19:00, daily
+  tasks runner, every run logged.
+- **Nova Pulse (v0.3.0, 2026-12-12)** — proactive check-in: Nova scans
+  open/overdue/due tasks itself, ranks them, and gives a Top-3 focus
+  list + activity feed. Say "Nova pulse" or "aaj focus kya hai".
+  Alerts can be snoozed; everything is local, nothing invented.
+- **Memory** — per-user, local-first (JSON + SQLite). Nothing is
+  uploaded. API keys are stored encrypted, never in plaintext.
+- **Open voice** — Nova listens to every voice (2026-12-06, Muhammad's
+  order: the old voice gate was removed entirely, no enrolment).
+- **Auto language** — replies in the user's language: English, Roman
+  Urdu, or Sindhi. No manual switch.
 
-The preview is a Windows ZIP (`nova-windows-preview.zip`, 25 files) containing our own Nova v2 core:
+## Quick start (Windows)
 
-- `nova_v2/` — the core: `brain.py`, `cli.py`, `daily.py`, `memory.py`, `tasks.py`, `team.py`
-- `tests/` — automated tests for the core (`test_nova_v2.py`)
-- `run.bat` — one-click launcher
-- `SETUP.md` and `SETUP-ROMAN-URDU.md` — setup guides (English + Roman Urdu)
-- `logo/` — Nova logo (PNG + SVG variants)
-- `LICENSE` — MIT licence
+1. Install **Python 3.12** from python.org (tick "Add python.exe to PATH").
+2. Double-click **`run.bat`** — it creates a venv, installs the
+   requirements, and launches Nova.
+3. **Create your account** (first run only, local, works offline).
+   The FIRST screen is **Sign-up only** — First Name, Last Name,
+   Country, About, Email, Password (min 8 characters). There is no
+   log-in form before an account exists. After sign-up →
+   **Log in** — Email + Password only → **paste your free Gemini API
+   key** from [Google AI Studio](https://aistudio.google.com) → the
+   full Nova dashboard appears. On later runs you just log in; the
+   API step is skipped when a key is already stored. Wrong
+   credentials never open the app — the error is exact:
+   "Incorrect email", "Incorrect password", or
+   "Email and password incorrect".
+4. Talk or type. First run: Nova greets you, and 2 seconds later the
+   capabilities list appears in the chat (Roman Urdu, typed, not spoken).
 
-## Requirements
+Linux/macOS: `./run.sh` (macOS: unsigned app — Gatekeeper will warn;
+signing is a P5 decision, $99/year Apple Developer account).
 
-- Windows 10 or 11
-- Python 3.12
+## Accounts & password reset
 
-## Quick start
+- Your account lives **on your device only** (`account.json`,
+  password stored as a scrypt hash — never plaintext). Nothing about
+  the account is uploaded.
+- **Forgot password?** On the log-in card, enter your registered
+  email. A wrong email gets an error and nothing is sent. A matching
+  email gets a REAL email — never a code shown on screen:
+  * **Supabase configured** (supabase.url + supabase.anon_key in
+    config.json): Supabase Auth sends the reset email (a reset link).
+    Sign-up / log-in also go through Supabase then, so the account
+    the reset works against is the same one.
+  * **SMTP sender set up** (Settings → email server, or the "Set up
+    the sender email" link on the reset screen): Nova sends a real
+    6-digit code to your registered email (expires in 15 minutes,
+    single-use). For Gmail: server smtp.gmail.com, port 587, your
+    Gmail address, and a **Google App Password** — turn on 2-Step
+    Verification, then create an App Password for Nova at
+    myaccount.google.com → Security → App passwords. Your normal
+    Gmail password does not work here and is never asked for. The
+    App Password is stored encrypted, never in the settings file.
+    The screen says "sent" ONLY after the email really goes out; a
+    failure shows the real error.
+  * **Neither set up:** the reset screen says plainly that no email
+    can be sent yet and points you at Settings. No code is shown,
+    no email is claimed.
+  Nova never shows your old password.
+- The Gemini API key is stored encrypted in the keystore (Fernet;
+  stdlib ChaCha20+HMAC fallback), never in plaintext.
 
-1. Download `nova-windows-preview.zip` from the [latest release](../../releases/latest).
-2. Extract it anywhere on your PC.
-3. Double-click `run.bat` and follow the on-screen steps.
-4. Full details are in `SETUP.md` (or `SETUP-ROMAN-URDU.md` for Roman Urdu).
+## CLI (no GUI needed)
 
-You will need your own free Google Gemini API key — Nova never ships with a key, and your key stays on your own PC.
+```bash
+python run.py greet    # first-run greeting + capabilities
+python run.py daily    # run due daily jobs
+python run.py demo     # end-to-end core demo (no key, no network)
+python -m nova.core.cli demo   # v2 core demo
+```
+
+## Layout
+
+```
+run.py / run.bat / run.sh     launchers
+nova/
+  agent.py        orchestrator (brain + tools + voice + chat sync)
+  auth.py         local account (scrypt hash) + one-time reset codes
+                  + REAL email delivery: Supabase Auth, or SMTP
+                  (Gmail App Password) — never an on-screen code
+  paths.py        per-OS data dirs
+  config.py       non-secret settings (atomic writes; incl. SMTP
+                  server/port/username — the SMTP password is NOT here,
+                  it lives encrypted in the keystore)
+  keystore.py     encrypted API key (Fernet; stdlib ChaCha20+HMAC fallback)
+  language.py     auto language detect (EN / Roman Urdu / Sindhi)
+  memory_store.py per-user SQLite store (local mirror of Supabase schema)
+  gemini_client.py Gemini text API + minimal Live WebSocket client
+  voice.py        TTS / mic / speaker interfaces (Piper/Kokoro optional)
+  core/           v2 core (memory, tasks, team, daily, brain, cli)
+  tools/          the 29 tools (registry + implementations)
+  plugins/        plugin runner + task_memory, agent_team,
+                  daily_engine, first_run_greeting
+  gui/            PyQt6 front (Stonic layout: YOUR WORLD dotted globe +
+                  3 picks, rail MEMORY/SKILLS/CHARACTER/SETTING, smoky
+                  figure, Visual Hub, VOICE/NOTES board, Nova Remote call)
+                  + auth_window.py: sign-up → log-in → API-key cards;
+                  the dashboard is never shown before auth.
+  supabase/       P2 PREP ONLY: schema.sql, auth + sync code, setup steps
+assets/           N logo, app icon, Inter/JetBrains Mono fonts (SIL OFL),
+                  NASA Blue Marble Earth texture
+tests/            unit tests (stdlib unittest)
+```
 
 ## Honest limits
 
-- **Nova cannot power on a fully-off PC by voice.** No software can do that — the PC must already be on.
-- **Gemini free tier has limits.** Nova uses the Google Gemini free API, which has daily/request limits. It is **not unlimited** — never believe a claim that it is.
-- Nova can only do what its built-in tools cover. The preview is the CLI core; the full voice GUI agent is coming in P1.
-- Nova is free and open source (MIT). Your data stays on your machine.
-
-## Roadmap
-
-- **v0.1.0 Preview (this release)** — CLI core, tests, launcher, setup guides.
-- **P1 — Full GUI voice agent** — voice orb, avatar, live voice chat, daily research & reports.
+- No software can power on a fully-off PC by voice. Nova can only do
+  what its tools cover — it says so plainly when something is outside
+  them.
+- The Gemini API key is free from Google AI Studio, but the free tier
+  has daily request limits. Nova **never** says "unlimited".
+- Voice features need a microphone and an internet connection; the
+  voice brain is not offline. Voice is synthetic TTS — never claimed
+  as a human voice.
+- "Hey Nova" wake word needs a trained model — not built yet (the
+  setting exists, the model does not).
+- Browser automation (click/type) needs Playwright; mouse/keyboard
+  control needs pyautogui; screen OCR needs tesseract. Without them,
+  those tools say so plainly instead of pretending.
+- **P1 status:** verified on this Linux VM as far as possible
+  (py_compile, unit tests, CLI smoke tests, Qt offscreen boot). The
+  full GUI agent on Windows — real Gemini Live session, mic, laptop
+  test — still needs Muhammad's laptop test. See `VERIFICATION.md`.
+- **Password reset needs a sender to actually email:** Nova has no
+  mail server of its own. Without Supabase or a Gmail sender (App
+  Password) set up, no reset email can be sent — and Nova says so
+  instead of pretending. See "Accounts & password reset" above.
 
 ## Licence
 
-MIT — see `LICENSE`.
-
-## About
-
-Nova is a product of **Weblitex** — web development & AI services, Umerkot, Pakistan.
-Website: https://weblitex.com
+MIT. Fonts: Inter + JetBrains Mono, SIL OFL 1.1. Earth texture: NASA
+Blue Marble (public domain).

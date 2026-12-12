@@ -1,0 +1,30 @@
+# Nova — dependencies (fresh Windows Python 3.12).
+#
+# The core (brain, memory, tasks, team, daily, tools, plugins,
+# keystore, Gemini client, voice conversation controller) is
+# STDLIB ONLY. The packages below are everything the GUI + real
+# voice conversation need; run.bat installs/upgrades them on
+# every launch so existing installs never miss a new dependency.
+
+# Required for the GUI:
+PyQt6>=6.6
+# Recommended for the GUI globe (pre-rendered Earth frames) + screenshots:
+Pillow>=10
+# Preferred keystore backend (Fernet). Without it, Nova uses the stdlib
+# ChaCha20+HMAC fallback (documented in nova/keystore.py).
+cryptography>=42
+# Required for real voice conversation (mic + speaker). The Windows
+# wheel bundles PortAudio, so no separate PortAudio install. It
+# pulls in its own numpy/cffi; Nova's own voice code is stdlib-only
+# and does not import numpy, so numpy is not declared separately.
+sounddevice>=0.4.6
+# Optional alternative mic/speaker backend (install one, not both;
+# sounddevice above is the default):
+# pyaudio
+# Optional: mouse/keyboard control tool (computer_control).
+# pyautogui>=0.9.54
+# Optional: browser automation (browser_control click/type).
+# playwright>=1.40
+# Optional: screen OCR (screen_reader) — tesseract is a system
+# binary, not a pip package.
+# Optional: local TTS voices (Piper / Kokoro) — system binaries.
