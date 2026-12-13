@@ -1,6 +1,6 @@
-# Nova — the 39 tools + plugins (P1 clean rebuild)
+# Nova — the 40 tools + plugins (P1 clean rebuild)
 
-29 tools + 10 plugins = 39. The v1 catalogue was 29 + 4 = 33; the 5
+29 tools + 11 plugins = 40. The v1 catalogue was 29 + 4 = 33; the 5
 ECC-port plugins (planner, security_reviewer, video_editing,
 marketing_agent, seo_specialist) landed 2026-12-05 — original Nova
 code adapting the ECC workflows (affaan-m/ECC, MIT), zero Mark-LVII
@@ -43,7 +43,7 @@ confirmation.
 | 28 | save_memory | Save a fact | Secrets (key/token/password) are REFUSED |
 | 29 | recall_memory | Search memory by keyword | |
 
-## Plugins (9, in `nova/plugins/`)
+## Plugins (11, in `nova/plugins/`)
 
 | Plugin | What it does |
 |---|---|
@@ -55,6 +55,8 @@ confirmation.
 | security_reviewer | ECC security-reviewer workflow: deterministic pattern scan (hardcoded secrets, shell/SQL injection, unsafe deserialization, XSS-prone output, weak hashes, plaintext HTTP, secrets in logs) with severity + fix; secrets never echoed; says plainly the scan is NOT a full audit |
 | video_editing | ECC video-editing workflow, our pipeline: topic → scene/beat plan + voiceover script at ~150 wpm (Remotion + FFmpeg, Piper/Kokoro VO, fresh music); platform reframes with ffmpeg commands; drafts only, never claims a rendered video |
 | marketing_agent | ECC marketing-agent workflow, Weblitex rules: post/campaign drafts for the 7 approved services only, no prices, no invented claims, one WhatsApp CTA; copy review against the banned-phrase checklist; drafts only, nothing posted |
+| proactive_pulse | Proactive check-in: overdue/due scan, Top-3 focus, activity feed, snooze |
+| smart_memory | Auto-learning memory: facts from Roman Urdu/English chat, recall, profile, forget; secrets refused |
 | seo_specialist | ECC seo-specialist workflow: on-page audit of supplied HTML (title, meta description, headings, alt text, canonical, robots, JSON-LD, thin content, internal links) with severity + fix; never claims live ranking/crawl/Core Web Vitals data |
 
 ## "Obvious safe version" implementations
@@ -76,7 +78,7 @@ obvious safe version is implemented and listed here (per the P1 task):
 
 ## Front + auth (2026-12-05 evening)
 
-No tool was added or removed here — still 29 tools + 10 plugins = 39.
+No tool was added or removed here — still 29 tools + 11 plugins = 40.
 What changed is the front and the first-run flow (see `README.md`
 and `VERIFICATION.md` for the full story):
 

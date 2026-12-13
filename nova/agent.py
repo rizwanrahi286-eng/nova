@@ -73,6 +73,7 @@ CAPABILITIES_MESSAGE = (
     "kaam karegi\n"
     "• Daily Brief — subah ki briefing aur shaam ka summary\n"
     "• Nova Pulse — main khud check karke overdue aur aaj ka focus bataoon ga\n"
+    "• Smart Memory — aapki baatein khud seekh kar yaad rakhoon ga, 'mere baare mein kya yaad hai' poochein\n"
     "• System Control — apps, files aur settings, aapke ek kehne par\n"
     "• Websites aur Social Media — check karna aur manage karna.\n"
     "Bas bolein ya likhein — main hazir hoon."
@@ -298,6 +299,23 @@ class Agent:
     # -- answering ----------------------------------------------------------------------
     def _answer(self, text: str, lang: str) -> str:
         low = text.lower()
+        # Smart Memory intents (Day 2 daily upgrade, 2026-12-13).
+        if any(w in low for w in ("mere baare mein kya yaad", "kya yaad hai",
+                                  "smart memory", "meri profile",
+                                  "what do you remember")):
+            return self.plugins.run("smart_memory", {"action": "profile"},
+                                    session_memory=self.session_memory())
+        if low.startswith(("bhool jao", "forget ")):
+            query = text.split(" ", 2)[-1] if low.startswith("bhool") else text[7:]
+            return self.plugins.run("smart_memory",
+                                    {"action": "forget", "query": query},
+                                    session_memory=self.session_memory())
+        from .plugins import smart_memory as _sm
+        _facts = _sm.extract_facts(text)
+        if _facts:
+            return self.plugins.run("smart_memory",
+                                    {"action": "learn", "text": text},
+                                    session_memory=self.session_memory())
         # Proactive Pulse intents (Day 1 daily upgrade, 2026-12-12).
         if any(w in low for w in ("nova pulse", "pulse check", "kya haal",
                                   "aaj focus", "focus kya", "activity feed",

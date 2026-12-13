@@ -1,5 +1,18 @@
 # Nova Changelog
 
+## v0.4.0 — 2026-12-13 (Daily Upgrade Day 2)
+- **Nova Smart Memory — khud seekhta hai** (new `smart_memory` plugin,
+  11th plugin, 40 tools+plugins): learns durable facts from Roman Urdu /
+  English conversation (name, city, work, company, likes/dislikes,
+  projects, rules, "yaad rakho ke ..."), single-value facts update in
+  place, keyword recall, grouped profile ("mere baare mein kya yaad
+  hai"), forget on request. Secrets (password/key/token/OTP) refused,
+  questions never learned, everything local in
+  `memory/smart_memory.json`. Research basis: Dec 2026 persistent
+  memory everywhere (Meta Muse memory, ChatGPT Dots, Gemini minis,
+  Claude Duet, layered-memory Jarvis agents). Tests:
+  `tests/test_smart_memory.py` (6 tests).
+
 ## v0.3.0 — 2026-12-12 (Daily Upgrade Day 1)
 - **Nova Pulse — proactive check-in** (new `proactive_pulse` plugin,
   10th plugin): scans open/overdue/due-today tasks, transparent

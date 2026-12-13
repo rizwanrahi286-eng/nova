@@ -11,7 +11,7 @@ is not touched by this project.
 - **Voice-first control** — Gemini Live voice loop (mic in, audio out,
   interruption, listening/thinking/speaking states) + text chat, always
   in sync: everything spoken is typed in the chat board as it is spoken.
-- **39 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
+- **40 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
   free), file organizer, bulk rename, system cleanup, startup manager,
   clipboard history, screen reader, battery/sleep/hibernate, reminders,
   notes, memory, web search, YouTube, and more. See `TOOLS.md`.
@@ -23,6 +23,11 @@ is not touched by this project.
   open/overdue/due tasks itself, ranks them, and gives a Top-3 focus
   list + activity feed. Say "Nova pulse" or "aaj focus kya hai".
   Alerts can be snoozed; everything is local, nothing invented.
+- **Smart Memory (v0.4.0, 2026-12-13)** — Nova learns durable facts
+  from conversation itself ("mera naam ... hai", "mujhe ... pasand
+  hai", "yaad rakho ke ..."), recalls them, shows a profile on
+  "mere baare mein kya yaad hai", and forgets on request. Secrets are
+  refused; everything stays local.
 - **Memory** — per-user, local-first (JSON + SQLite). Nothing is
   uploaded. API keys are stored encrypted, never in plaintext.
 - **Open voice** — Nova listens to every voice (2026-12-06, Muhammad's
