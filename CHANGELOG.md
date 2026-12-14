@@ -1,5 +1,20 @@
 # Nova Changelog
 
+## v0.5.0 — 2026-12-14 (Daily Upgrade Day 3)
+- **Nova Context Engine — yaad ab har jawab mein kaam karti hai**
+  (new `context_engine` plugin, 12th plugin, 41 tools+plugins):
+  joins Smart Memory facts (query-relevant first, capped 12) +
+  Pulse Top-3 focus + overdue/due counts + local date/time into a
+  compact context block injected into EVERY text-model answer and
+  EVERY Live voice session (dashboard + call window), with rules:
+  use naturally, never recite unasked, never invent beyond context.
+  Wake check-in: "Nova check-in" / "din shuru karen" / "aaj ka plan"
+  → time-aware greeting (Subah/Shaam bakhair) + ranked focus.
+  Empty memory/tasks stated honestly. Research basis: Dec 2026
+  proactive agents mainstream (Claude Duet out of preview 10 Dec,
+  ChatGPT Dots to Plus, Gemini 4 Live voice). Tests:
+  `tests/test_context_engine.py` (7 tests).
+
 ## v0.4.0 — 2026-12-13 (Daily Upgrade Day 2)
 - **Nova Smart Memory — khud seekhta hai** (new `smart_memory` plugin,
   11th plugin, 40 tools+plugins): learns durable facts from Roman Urdu /

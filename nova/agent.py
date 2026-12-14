@@ -74,6 +74,7 @@ CAPABILITIES_MESSAGE = (
     "• Daily Brief — subah ki briefing aur shaam ka summary\n"
     "• Nova Pulse — main khud check karke overdue aur aaj ka focus bataoon ga\n"
     "• Smart Memory — aapki baatein khud seekh kar yaad rakhoon ga, 'mere baare mein kya yaad hai' poochein\n"
+    "• Context Engine — yaad + aaj ka focus har jawab mein khud use karoon ga, 'Nova check-in' bolein\n"
     "• System Control — apps, files aur settings, aapke ek kehne par\n"
     "• Websites aur Social Media — check karna aur manage karna.\n"
     "Bas bolein ya likhein — main hazir hoon."
@@ -299,6 +300,13 @@ class Agent:
     # -- answering ----------------------------------------------------------------------
     def _answer(self, text: str, lang: str) -> str:
         low = text.lower()
+        # Context Engine check-in (Day 3 daily upgrade, 2026-12-14).
+        if any(w in low for w in ("nova check-in", "nova checkin",
+                                  "check in karo", "din shuru",
+                                  "aaj ka plan", "context engine")):
+            return self.plugins.run("context_engine",
+                                    {"action": "checkin"},
+                                    session_memory=self.session_memory())
         # Smart Memory intents (Day 2 daily upgrade, 2026-12-13).
         if any(w in low for w in ("mere baare mein kya yaad", "kya yaad hai",
                                   "smart memory", "meri profile",
@@ -361,6 +369,7 @@ class Agent:
         plugin_names = ", ".join(self.plugins.names())
         system = (
             self.personality_instruction() + " "
+            + self.context_instruction(text) + " "
             f"Reply in the user's language ({lang}). You have these tools: {tool_names}. And "
             f"these plugins: {plugin_names}. If the request needs a tool, "
             "reply with JSON only: {\"tool\": \"<name>\", \"parameters\": "
@@ -406,6 +415,18 @@ class Agent:
             return answer
         return ("Kaam shuru kar diya hai lekin mukammal jawab abhi nahi — "
                 "zara dobara poochiye.")
+
+    def context_instruction(self, query: str = "") -> str:
+        """Day 3 Context Engine block: learned facts + today's focus
+        + local time, for the text model AND the Live voice session.
+        Honest when empty; never raises into a reply."""
+        try:
+            from .plugins import context_engine
+            return context_engine.context_instruction(
+                self.session_memory(), query=query)
+        except Exception as exc:
+            self._log(f"context engine error: {exc}")
+            return ""
 
     # -- character / personality (Stonic parity) -------------------------
     def personality(self) -> str:

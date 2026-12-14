@@ -11,7 +11,7 @@ is not touched by this project.
 - **Voice-first control** — Gemini Live voice loop (mic in, audio out,
   interruption, listening/thinking/speaking states) + text chat, always
   in sync: everything spoken is typed in the chat board as it is spoken.
-- **40 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
+- **41 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
   free), file organizer, bulk rename, system cleanup, startup manager,
   clipboard history, screen reader, battery/sleep/hibernate, reminders,
   notes, memory, web search, YouTube, and more. See `TOOLS.md`.
@@ -28,6 +28,11 @@ is not touched by this project.
   hai", "yaad rakho ke ..."), recalls them, shows a profile on
   "mere baare mein kya yaad hai", and forgets on request. Secrets are
   refused; everything stays local.
+- **Context Engine (v0.5.0, 2026-12-14)** — Smart Memory facts +
+  Pulse Top-3 focus + local time are injected into every text answer
+  and every Live voice session, so Nova replies already knowing you
+  and today's priorities — never reciting, never inventing. Say
+  "Nova check-in" for a time-aware greeting + the day's focus.
 - **Memory** — per-user, local-first (JSON + SQLite). Nothing is
   uploaded. API keys are stored encrypted, never in plaintext.
 - **Open voice** — Nova listens to every voice (2026-12-06, Muhammad's
@@ -117,7 +122,8 @@ nova/
   core/           v2 core (memory, tasks, team, daily, brain, cli)
   tools/          the 29 tools (registry + implementations)
   plugins/        plugin runner + task_memory, agent_team,
-                  daily_engine, first_run_greeting
+                  daily_engine, first_run_greeting, proactive_pulse,
+                  smart_memory, context_engine
   gui/            PyQt6 front (Stonic layout: YOUR WORLD dotted globe +
                   3 picks, rail MEMORY/SKILLS/CHARACTER/SETTING, smoky
                   figure, Visual Hub, VOICE/NOTES board, Nova Remote call)

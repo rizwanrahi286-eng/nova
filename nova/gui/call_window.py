@@ -307,6 +307,7 @@ class CallDialog(QDialog):
                 key,
                 system_instruction=(
                     self.agent.personality_instruction()
+                    + " " + self.agent.context_instruction()
                     + " Reply in the user's language (English, Roman "
                     "Urdu, or Sindhi). Keep answers short and spoken "
                     "naturally, like a friendly woman assistant. "

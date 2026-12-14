@@ -32,4 +32,4 @@ Layout:
                         nova_v2/ — our own code, written 2026-12-04.
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

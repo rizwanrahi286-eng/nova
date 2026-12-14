@@ -2241,6 +2241,7 @@ class MainWindow(QMainWindow):
             "name naturally sometimes, like a close friend — not "
             "in every sentence." if name else "")
         return (self.agent.personality_instruction()
+                + " " + self.agent.context_instruction()
                 + name_part
                 + " You are Nova, a warm female personal agent "
                 "talking live, voice to voice. Reply in the user's "

@@ -33,9 +33,9 @@ class _PluginCase(unittest.TestCase):
 # ── runner / registration ──────────────────────────────────────────────────
 
 class TestEccPluginsRegistered(_PluginCase):
-    def test_runner_discovers_eleven(self):
+    def test_runner_discovers_twelve(self):
         self.assertEqual(self.runner.names(),
-                         ["agent_team", "daily_engine", "first_run_greeting",
+                         ["agent_team", "context_engine", "daily_engine", "first_run_greeting",
                           "marketing_agent", "planner", "proactive_pulse",
                           "security_reviewer",
                           "seo_specialist", "smart_memory", "task_memory",

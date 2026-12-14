@@ -1,6 +1,6 @@
-# Nova — the 40 tools + plugins (P1 clean rebuild)
+# Nova — the 41 tools + plugins (P1 clean rebuild)
 
-29 tools + 11 plugins = 40. The v1 catalogue was 29 + 4 = 33; the 5
+29 tools + 12 plugins = 41. The v1 catalogue was 29 + 4 = 33; the 5
 ECC-port plugins (planner, security_reviewer, video_editing,
 marketing_agent, seo_specialist) landed 2026-12-05 — original Nova
 code adapting the ECC workflows (affaan-m/ECC, MIT), zero Mark-LVII
@@ -43,7 +43,7 @@ confirmation.
 | 28 | save_memory | Save a fact | Secrets (key/token/password) are REFUSED |
 | 29 | recall_memory | Search memory by keyword | |
 
-## Plugins (11, in `nova/plugins/`)
+## Plugins (12, in `nova/plugins/`)
 
 | Plugin | What it does |
 |---|---|
@@ -57,6 +57,7 @@ confirmation.
 | marketing_agent | ECC marketing-agent workflow, Weblitex rules: post/campaign drafts for the 7 approved services only, no prices, no invented claims, one WhatsApp CTA; copy review against the banned-phrase checklist; drafts only, nothing posted |
 | proactive_pulse | Proactive check-in: overdue/due scan, Top-3 focus, activity feed, snooze |
 | smart_memory | Auto-learning memory: facts from Roman Urdu/English chat, recall, profile, forget; secrets refused |
+| context_engine | Context in every reply: Smart Memory facts + Pulse focus + local time injected into text model + Live voice; wake check-in ('Nova check-in') |
 | seo_specialist | ECC seo-specialist workflow: on-page audit of supplied HTML (title, meta description, headings, alt text, canonical, robots, JSON-LD, thin content, internal links) with severity + fix; never claims live ranking/crawl/Core Web Vitals data |
 
 ## "Obvious safe version" implementations
