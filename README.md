@@ -11,7 +11,7 @@ is not touched by this project.
 - **Voice-first control** — Gemini Live voice loop (mic in, audio out,
   interruption, listening/thinking/speaking states) + text chat, always
   in sync: everything spoken is typed in the chat board as it is spoken.
-- **41 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
+- **42 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
   free), file organizer, bulk rename, system cleanup, startup manager,
   clipboard history, screen reader, battery/sleep/hibernate, reminders,
   notes, memory, web search, YouTube, and more. See `TOOLS.md`.
@@ -33,6 +33,12 @@ is not touched by this project.
   and every Live voice session, so Nova replies already knowing you
   and today's priorities — never reciting, never inventing. Say
   "Nova check-in" for a time-aware greeting + the day's focus.
+- **Wake Word + Quiet Mode (v0.6.0, 2026-12-15)** — say "Hey Nova"
+  or "Nova suno" at the start of a sentence to wake Nova and run
+  the rest of the command in one breath; "nova" mid-sentence never
+  triggers. "quiet mode on" makes voice reply only when called
+  (off by default — always-listening untouched; typed chat always
+  works). "wake word status" reports wake count + mode.
 - **Memory** — per-user, local-first (JSON + SQLite). Nothing is
   uploaded. API keys are stored encrypted, never in plaintext.
 - **Open voice** — Nova listens to every voice (2026-12-06, Muhammad's
@@ -123,7 +129,7 @@ nova/
   tools/          the 29 tools (registry + implementations)
   plugins/        plugin runner + task_memory, agent_team,
                   daily_engine, first_run_greeting, proactive_pulse,
-                  smart_memory, context_engine
+                  smart_memory, context_engine, wake_word
   gui/            PyQt6 front (Stonic layout: YOUR WORLD dotted globe +
                   3 picks, rail MEMORY/SKILLS/CHARACTER/SETTING, smoky
                   figure, Visual Hub, VOICE/NOTES board, Nova Remote call)

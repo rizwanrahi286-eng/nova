@@ -1,5 +1,24 @@
 # Nova Changelog
 
+## v0.6.0 — 2026-12-15 (Daily Upgrade Day 4)
+- **Nova Wake Word + Quiet Mode — 'Hey Nova' keh kar bulayein**
+  (new `wake_word` plugin, 13th plugin, 42 tools+plugins):
+  start-anchored wake phrases ('Hey Nova', 'Nova suno', 'Nova, ...')
+  wake Nova and run the rest of the command in one breath; bare
+  'Hey Nova' answers 'Ji, sun raha hoon' + Context Engine check-in.
+  False-positive guard: 'nova' mid-sentence or as subject never
+  triggers, and 'Nova check-in' still works. Quiet Mode (OFF by
+  default, always-listening untouched): 'quiet mode on' → voice
+  replies only after a wake phrase, typed chat always works,
+  'Hey Nova quiet mode off' restores. Wake count/last-wake logged
+  locally; 'wake word status' reports honestly. Honest layer:
+  phrase detection on the speech transcript, not a DSP hotword.
+  Research basis: Gemini agent 14 Dec 2026 (quiet unless worth the
+  nudge, morning rundown, approval for important actions) +
+  Home Assistant 2026.12 two-step wake word (false wake-ups die,
+  command in one sentence). Tests: `tests/test_wake_word.py`
+  (6 tests).
+
 ## v0.5.0 — 2026-12-14 (Daily Upgrade Day 3)
 - **Nova Context Engine — yaad ab har jawab mein kaam karti hai**
   (new `context_engine` plugin, 12th plugin, 41 tools+plugins):

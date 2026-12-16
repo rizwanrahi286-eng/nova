@@ -75,6 +75,7 @@ CAPABILITIES_MESSAGE = (
     "• Nova Pulse — main khud check karke overdue aur aaj ka focus bataoon ga\n"
     "• Smart Memory — aapki baatein khud seekh kar yaad rakhoon ga, 'mere baare mein kya yaad hai' poochein\n"
     "• Context Engine — yaad + aaj ka focus har jawab mein khud use karoon ga, 'Nova check-in' bolein\n"
+    "• Wake Word — 'Hey Nova' keh kar bulayein; 'quiet mode on' par sirf bulane par jawab doon ga\n"
     "• System Control — apps, files aur settings, aapke ek kehne par\n"
     "• Websites aur Social Media — check karna aur manage karna.\n"
     "Bas bolein ya likhein — main hazir hoon."
@@ -270,6 +271,17 @@ class Agent:
         if not text:
             return ""
         lang = self.detect_language(text)
+        # Quiet Mode (Day 4 wake word): voice without a wake phrase
+        # is ignored silently — no bubble, no reply. Typed chat and
+        # wake phrases always pass. Default OFF.
+        if source == "voice":
+            from .plugins import wake_word as _ww
+            if _ww.quiet_mode(self.session_memory()) \
+                    and not _ww.detect(text)[0]:
+                self._log("quiet mode: voice without wake phrase "
+                          "ignored")
+                self._state("listening")
+                return ""
         if source == "voice":
             self._chat("user", text, "voice → typed")
         else:
@@ -300,6 +312,34 @@ class Agent:
     # -- answering ----------------------------------------------------------------------
     def _answer(self, text: str, lang: str) -> str:
         low = text.lower()
+        # Wake Word (Day 4 daily upgrade, 2026-12-15): "Hey Nova ..."
+        # at the start wakes + runs the rest in one breath; bare
+        # wake answers with the check-in. Quiet-mode toggles here.
+        from .plugins import wake_word as _ww
+        if any(w in low for w in ("quiet mode on", "chup mode on",
+                                  "sirf hey nova par jawab",
+                                  "sirf bulane par jawab")):
+            return self.plugins.run("wake_word",
+                                    {"action": "quiet_on"},
+                                    session_memory=self.session_memory())
+        if any(w in low for w in ("quiet mode off", "chup mode band",
+                                  "quiet mode band")):
+            return self.plugins.run("wake_word",
+                                    {"action": "quiet_off"},
+                                    session_memory=self.session_memory())
+        if any(w in low for w in ("wake word status", "wake word",
+                                  "quiet mode status")):
+            return self.plugins.run("wake_word",
+                                    {"action": "status"},
+                                    session_memory=self.session_memory())
+        _is_wake, _rest = _ww.detect(text)
+        if _is_wake:
+            _ww.note_wake(self.session_memory())
+            if not _rest or _rest.lower() in ("check-in", "checkin"):
+                return ("Ji, sun raha hoon!\n" + self.plugins.run(
+                    "context_engine", {"action": "checkin"},
+                    session_memory=self.session_memory()))
+            return self._answer(_rest, lang)
         # Context Engine check-in (Day 3 daily upgrade, 2026-12-14).
         if any(w in low for w in ("nova check-in", "nova checkin",
                                   "check in karo", "din shuru",

@@ -33,13 +33,13 @@ class _PluginCase(unittest.TestCase):
 # ── runner / registration ──────────────────────────────────────────────────
 
 class TestEccPluginsRegistered(_PluginCase):
-    def test_runner_discovers_twelve(self):
+    def test_runner_discovers_thirteen(self):
         self.assertEqual(self.runner.names(),
                          ["agent_team", "context_engine", "daily_engine", "first_run_greeting",
                           "marketing_agent", "planner", "proactive_pulse",
                           "security_reviewer",
                           "seo_specialist", "smart_memory", "task_memory",
-                          "video_editing"])
+                          "video_editing", "wake_word"])
 
     def test_each_plugin_has_attribution(self):
         import nova.plugins as pkg
