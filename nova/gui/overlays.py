@@ -938,3 +938,64 @@ class LoginOverlay(QWidget):
                 widget.hide()
                 widget.setParent(None)
                 _sip_delete(widget)
+
+
+class ApprovalOverlay(OverlayDialog):
+    """Safety Guard approval modal (Day 5, 2026-12-16).
+
+    Shown when a sensitive action pauses for approval. Approve /
+    Reject buttons call back into the agent ('approve karo' /
+    'nahi karo'); closing the modal without a choice leaves the
+    action pending — it never runs by default."""
+
+    def __init__(self, parent, action_text: str, category: str,
+                 on_decision=None):
+        super().__init__(parent, "⏸ APPROVAL CHAHIYE")
+        self.setFixedSize(560, 380)
+        self._on_decision = on_decision
+        what = {
+            "send": "message/email bhejna",
+            "delete": "delete karna (wapas nahi aata)",
+            "pay": "payment/khareedari",
+            "install": "install/uninstall karna",
+            "system": "system band/restart ya password change",
+            "publish": "public post/upload karna",
+        }.get(category, category)
+        intro = QLabel(
+            f"Ye sensitive action hai ({what}).\n"
+            "Nova ye aapki ijazat ke baghair nahi karega:")
+        intro.setWordWrap(True)
+        self.body.addWidget(intro)
+        action = QLabel(f"“{action_text}”")
+        action.setWordWrap(True)
+        action.setStyleSheet(
+            f"background: {NAVY_2}; border: 1px solid {CYAN}; "
+            f"border-radius: 10px; padding: 12px; color: {PAPER};")
+        self.body.addWidget(action)
+        hint = QLabel("Esc do dafa = sab stop. Modal band karne se "
+                      "action pending rahega, chalega nahi.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet(f"color: {MUTED};")
+        self.body.addWidget(hint)
+        row = QHBoxLayout()
+        approve = QPushButton("✅ Approve karo")
+        approve.setStyleSheet(
+            f"background: #0E3A2E; color: #2FBF71; "
+            f"border: 1px solid #2FBF71; border-radius: 999px; "
+            f"padding: 10px 22px; font-weight: 700;")
+        approve.clicked.connect(lambda: self._decide(True))
+        reject = QPushButton("🚫 Nahi karo")
+        reject.setStyleSheet(
+            f"background: #3A1420; color: #D64545; "
+            f"border: 1px solid #D64545; border-radius: 999px; "
+            f"padding: 10px 22px; font-weight: 700;")
+        reject.clicked.connect(lambda: self._decide(False))
+        row.addWidget(approve)
+        row.addWidget(reject)
+        self.body.addLayout(row)
+        self.body.addStretch()
+
+    def _decide(self, approved: bool) -> None:
+        self.close()
+        if self._on_decision is not None:
+            self._on_decision(approved)

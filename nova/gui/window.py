@@ -85,7 +85,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetrics, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame,
                              QHBoxLayout, QLabel, QLineEdit, QMainWindow,
@@ -104,7 +104,8 @@ except Exception:  # pragma: no cover - core not present yet
     VoiceConversation = None  # type: ignore[assignment]
 from .auth_window import AuthWindow
 from .call_window import CallDialog
-from .overlays import (CharacterOverlay, MemoryOverlay, ReportOverlay,
+from .overlays import (ApprovalOverlay, CharacterOverlay,
+                       MemoryOverlay, ReportOverlay,
                        SettingsOverlay, SkillsOverlay)
 from .theme import (BG, CYAN_DEEP, GREY_DIM, GREY_TEXT, HEADER_HEIGHT,
                     LOGO_SIZE, PANEL, PANEL_2,
@@ -180,6 +181,7 @@ class MainWindow(QMainWindow):
     _voice_level_sig = pyqtSignal(float, str)           # level, mic|model
     _voice_text_sig = pyqtSignal(str)
     _voice_started_sig = pyqtSignal(int)                # generation
+    _approval_sig = pyqtSignal(str, str)  # Safety Guard modal
     _voice_start_failed_sig = pyqtSignal(int, str)      # generation, error
 
     def __init__(self, agent: Agent | None = None,
@@ -261,6 +263,19 @@ class MainWindow(QMainWindow):
         self._ptt_shortcut = None
         self._build()
         self._register_ptt_shortcut()
+        # Safety Guard (Day 5): Esc twice = instant stop;
+        # mouse takeover pauses an armed control session;
+        # sensitive actions open the approval modal.
+        self._last_esc_at = 0.0
+        self._last_takeover_check = 0.0
+        self._esc_shortcut = QShortcut(QKeySequence('Escape'), self)
+        self._esc_shortcut.activated.connect(self._on_escape)
+        self._approval_sig.connect(self._show_approval_modal)
+        self.agent.on_approval_needed = (
+            lambda text, cat: self._approval_sig.emit(text, cat))
+        _app = QApplication.instance()
+        if _app is not None:
+            _app.installEventFilter(self)
         self._wire_agent()
         self._chat_sig.connect(self._add_chat_bubble)
         self._state_sig.connect(self._set_state)
@@ -674,6 +689,53 @@ class MainWindow(QMainWindow):
             self._ptt_shortcut.activated.connect(self._ptt_toggle)
         except Exception:
             self._ptt_shortcut = None
+
+    def _on_escape(self) -> None:
+        """Esc twice within 600 ms = Safety Guard instant stop."""
+        now = time.time()
+        if now - self._last_esc_at <= 0.6:
+            self._last_esc_at = 0.0
+            from ..plugins import safety_guard as _sg
+            msg = _sg.request_stop(self.agent.session_memory(),
+                                   reason="Esc x2")
+            if self._voice is not None:
+                try:
+                    self._voice.interrupt()
+                except Exception:
+                    pass
+            self._add_chat_bubble("nova", msg, "safety guard")
+        else:
+            self._last_esc_at = now
+
+    def eventFilter(self, obj, event):  # noqa: N802 - Qt naming
+        """Mouse takeover: while a control session is armed, the
+        user's own mouse movement auto-pauses Nova. Throttled;
+        not armed = zero effect on normal use."""
+        try:
+            if event.type() == QEvent.Type.MouseMove:
+                now = time.time()
+                if now - self._last_takeover_check >= 0.5:
+                    self._last_takeover_check = now
+                    from ..plugins import safety_guard as _sg
+                    if _sg.session_armed(self.agent.session_memory()):
+                        msg = _sg.takeover_pause(
+                            self.agent.session_memory())
+                        if msg:
+                            self._add_chat_bubble(
+                                "nova", msg, "safety guard")
+        except Exception:
+            pass
+        return super().eventFilter(obj, event)
+
+    def _show_approval_modal(self, text: str, category: str) -> None:
+        def _decide(approved: bool) -> None:
+            reply = "approve karo" if approved else "nahi karo"
+            threading.Thread(target=self._handle_text_safe,
+                             args=(reply,), daemon=True,
+                             name="nova-approval").start()
+        modal = ApprovalOverlay(self, text, category,
+                                on_decision=_decide)
+        modal.show()
 
     def _ptt_toggle(self) -> None:
         if self._ptt_key_on:

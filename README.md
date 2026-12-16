@@ -11,7 +11,7 @@ is not touched by this project.
 - **Voice-first control** — Gemini Live voice loop (mic in, audio out,
   interruption, listening/thinking/speaking states) + text chat, always
   in sync: everything spoken is typed in the chat board as it is spoken.
-- **42 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
+- **43 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
   free), file organizer, bulk rename, system cleanup, startup manager,
   clipboard history, screen reader, battery/sleep/hibernate, reminders,
   notes, memory, web search, YouTube, and more. See `TOOLS.md`.
@@ -39,6 +39,12 @@ is not touched by this project.
   triggers. "quiet mode on" makes voice reply only when called
   (off by default — always-listening untouched; typed chat always
   works). "wake word status" reports wake count + mode.
+- **Safety Guard (v0.7.0, 2026-12-16)** — sensitive actions
+  (send/delete/pay/install/shutdown/publish) pause for your
+  explicit approval (voice/chat or GUI modal) before running;
+  Esc twice stops everything instantly; mouse takeover pauses
+  an armed control session; every decision is recorded in a
+  local audit timeline ("nova timeline"), secrets redacted.
 - **Memory** — per-user, local-first (JSON + SQLite). Nothing is
   uploaded. API keys are stored encrypted, never in plaintext.
 - **Open voice** — Nova listens to every voice (2026-12-06, Muhammad's

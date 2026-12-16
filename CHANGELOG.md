@@ -1,5 +1,30 @@
 # Nova Changelog
 
+## v0.7.0 — 2026-12-16 (Daily Upgrade Day 5)
+- **Nova Safety Guard — sensitive kaam pehle aapki approval**
+  (new `safety_guard` plugin, 14th plugin, 43 tools+plugins;
+  Muhammad's OpenSkydive order 2026-12-15 night — ideas only, own
+  clean code, zero upstream/Mark-LVII code): two-tier gate enforced
+  in code — safe actions run at once, sensitive actions (send /
+  delete / pay / install / shutdown / publish, English + Roman
+  Urdu) pause and ask first; approve/reject by voice/chat
+  ('approve karo' / 'nahi karo') or the GUI approval modal,
+  single-use approval, questions about sensitive words never
+  trigger. Esc twice in the GUI (or 'nova stop') = instant stop +
+  pending approval cancelled; 'nova resume' restarts. Mouse
+  takeover auto-pauses an armed control session (demo desktop
+  next). Every decision appended to local audit timeline
+  (`memory/audit_log.jsonl`, secrets redacted); 'nova timeline'
+  shows it. Also completed Day 4 leftovers: v0.6.0 screenshot,
+  ZIP and GitHub release. Research basis: OpenSkydive
+  (wr-web/openskydive, Apache-2.0) verified live 2026-12-16 —
+  deterministic tier-1 classifier between planner and executor,
+  approval before Send/Delete, Esc x2 kill, mouse-touch pause,
+  live timeline, virtual demo desktop first. Tests:
+  `tests/test_safety_guard.py` (8 tests) + 129 regression OK.
+  Screenshots: day4-wake-word.png, day5-safety-guard.png,
+  day5-approval-modal.png.
+
 ## v0.6.0 — 2026-12-15 (Daily Upgrade Day 4)
 - **Nova Wake Word + Quiet Mode — 'Hey Nova' keh kar bulayein**
   (new `wake_word` plugin, 13th plugin, 42 tools+plugins):

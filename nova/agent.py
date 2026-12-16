@@ -76,6 +76,7 @@ CAPABILITIES_MESSAGE = (
     "• Smart Memory — aapki baatein khud seekh kar yaad rakhoon ga, 'mere baare mein kya yaad hai' poochein\n"
     "• Context Engine — yaad + aaj ka focus har jawab mein khud use karoon ga, 'Nova check-in' bolein\n"
     "• Wake Word — 'Hey Nova' keh kar bulayein; 'quiet mode on' par sirf bulane par jawab doon ga\n"
+    "• Safety Guard — sensitive kaam (bhejna/delete/payment) pehle aapki approval, Esc do dafa = stop, 'nova timeline' par audit log\n"
     "• System Control — apps, files aur settings, aapke ek kehne par\n"
     "• Websites aur Social Media — check karna aur manage karna.\n"
     "Bas bolein ya likhein — main hazir hoon."
@@ -129,6 +130,9 @@ class Agent:
         self.on_state = None
         self.on_log = None
         self.on_first_run_done = None
+        # Safety Guard (Day 5): GUI sets this to show the approval
+        # modal when a sensitive action pauses for approval.
+        self.on_approval_needed = None
 
     # -- model ---------------------------------------------------------------
     def model(self) -> GeminiText | None:
@@ -310,7 +314,8 @@ class Agent:
         return self.handle_text(transcript, source="voice")
 
     # -- answering ----------------------------------------------------------------------
-    def _answer(self, text: str, lang: str) -> str:
+    def _answer(self, text: str, lang: str,
+                _approved: bool = False) -> str:
         low = text.lower()
         # Wake Word (Day 4 daily upgrade, 2026-12-15): "Hey Nova ..."
         # at the start wakes + runs the rest in one breath; bare
@@ -340,6 +345,57 @@ class Agent:
                     "context_engine", {"action": "checkin"},
                     session_memory=self.session_memory()))
             return self._answer(_rest, lang)
+        # Safety Guard (Day 5 daily upgrade, 2026-12-16;
+        # Muhammad's OpenSkydive order): two-tier gate in code —
+        # safe actions run at once, sensitive actions (send /
+        # delete / pay / install / shutdown / publish) pause for
+        # explicit approval. Esc x2 / "nova stop" stops instantly.
+        from .plugins import safety_guard as _sg
+        _sm = self.session_memory()
+        if any(w in low for w in ("nova timeline", "audit log",
+                                  "timeline dikhao")):
+            return self.plugins.run("safety_guard",
+                                    {"action": "timeline"},
+                                    session_memory=_sm)
+        if any(w in low for w in ("safety guard", "safety status")):
+            return self.plugins.run("safety_guard",
+                                    {"action": "status"},
+                                    session_memory=_sm)
+        if low.strip(" .!") in ("nova stop", "stop nova", "ruk jao",
+                                "nova ruk jao", "sab ruk jao"):
+            return self.plugins.run("safety_guard",
+                                    {"action": "stop"},
+                                    session_memory=_sm)
+        if any(w in low for w in ("nova resume", "phir shuru karo",
+                                  "dobara shuru karo")):
+            return self.plugins.run("safety_guard",
+                                    {"action": "resume"},
+                                    session_memory=_sm)
+        if any(w in low for w in ("approve karo", "approve kar do",
+                                  "haan kar do", "yes approve",
+                                  "ijazat hai")):
+            _original = _sg.approve(_sm)
+            if _original is None:
+                return "Koi pending approval nahi hai."
+            return ("✅ Approve ho gaya — ab karta hoon:\n"
+                    + self._answer(_original, lang, _approved=True))
+        if _sg.pending(_sm) and any(
+                w in low for w in ("nahi karo", "reject karo",
+                                   "cancel karo", "mana karta",
+                                   "rehne do")):
+            return self.plugins.run("safety_guard",
+                                    {"action": "reject"},
+                                    session_memory=_sm)
+        if not _approved:
+            _sensitive, _category = _sg.classify(text)
+            if _sensitive:
+                _ask = _sg.request_approval(_sm, text, _category)
+                if self.on_approval_needed is not None:
+                    try:
+                        self.on_approval_needed(text, _category)
+                    except Exception:
+                        pass
+                return _ask
         # Context Engine check-in (Day 3 daily upgrade, 2026-12-14).
         if any(w in low for w in ("nova check-in", "nova checkin",
                                   "check in karo", "din shuru",
