@@ -77,6 +77,7 @@ CAPABILITIES_MESSAGE = (
     "• Context Engine — yaad + aaj ka focus har jawab mein khud use karoon ga, 'Nova check-in' bolein\n"
     "• Wake Word — 'Hey Nova' keh kar bulayein; 'quiet mode on' par sirf bulane par jawab doon ga\n"
     "• Safety Guard — sensitive kaam (bhejna/delete/payment) pehle aapki approval, Esc do dafa = stop, 'nova timeline' par audit log\n"
+    "• Computer Control — demo desktop par annotated steps mein click/type + verify, 'demo desktop kholo' bolein (asli computer aapki OK ke baad)\n"
     "• System Control — apps, files aur settings, aapke ek kehne par\n"
     "• Websites aur Social Media — check karna aur manage karna.\n"
     "Bas bolein ya likhein — main hazir hoon."
@@ -133,6 +134,9 @@ class Agent:
         # Safety Guard (Day 5): GUI sets this to show the approval
         # modal when a sensitive action pauses for approval.
         self.on_approval_needed = None
+        # Computer Control (Day 6): GUI sets this to show the
+        # annotated demo-desktop overlay after a demo run.
+        self.on_demo_desktop = None
 
     # -- model ---------------------------------------------------------------
     def model(self) -> GeminiText | None:
@@ -377,15 +381,40 @@ class Agent:
             _original = _sg.approve(_sm)
             if _original is None:
                 return "Koi pending approval nahi hai."
+            from .plugins import computer_control as _cc
+            if _cc.has_pending_plan(_sm):
+                return ("✅ Approve ho gaya — demo plan aage "
+                        "barhata hoon:\n" + (_cc.resume_plan(_sm)
+                                             or ""))
             return ("✅ Approve ho gaya — ab karta hoon:\n"
                     + self._answer(_original, lang, _approved=True))
         if _sg.pending(_sm) and any(
                 w in low for w in ("nahi karo", "reject karo",
                                    "cancel karo", "mana karta",
                                    "rehne do")):
-            return self.plugins.run("safety_guard",
+            _rej = self.plugins.run("safety_guard",
                                     {"action": "reject"},
                                     session_memory=_sm)
+            from .plugins import computer_control as _cc
+            _cancelled = _cc.cancel_plan(_sm)
+            return _rej + ("\n" + _cancelled if _cancelled else "")
+        # Computer Control demo (Day 6 daily upgrade, 2026-12-17;
+        # OpenSkydive order steps 3+4): annotated steps on the
+        # virtual demo desktop, behind Safety Guard. Checked
+        # before the generic gate — the plugin pauses its own
+        # sensitive steps (demo Send/Delete) for approval.
+        if any(w in low for w in ("demo desktop", "demo screen",
+                                  "demo status", "computer control",
+                                  "demo par", "demo mein",
+                                  "screen control demo")):
+            _action = ("screen" if "screen" in low
+                       else "status" if "status" in low
+                       or "computer control" in low
+                       and "demo" not in low else "demo")
+            return self.plugins.run(
+                "computer_control",
+                {"action": _action, "text": text},
+                session_memory=_sm)
         if not _approved:
             _sensitive, _category = _sg.classify(text)
             if _sensitive:

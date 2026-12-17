@@ -220,6 +220,10 @@ _EVENT_LABEL = {
     "takeover_pause": "🖱 mouse takeover — pause",
     "session_armed": "🎛 control session armed (demo)",
     "session_ended": "🎛 control session khatam",
+    "demo_step": "🖥️ demo step",
+    "demo_paused_approval": "⏸ demo plan approval par ruka",
+    "demo_resumed": "▶ demo plan dobara chala",
+    "demo_cancelled": "🚫 demo plan cancel",
 }
 
 

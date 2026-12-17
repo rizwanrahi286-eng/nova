@@ -1,5 +1,33 @@
 # Nova Changelog
 
+## v0.8.0 — 2026-12-17 (Daily Upgrade Day 6)
+- **Nova Computer Control (demo desktop) + annotations overlay**
+  (new `computer_control` plugin, 15th plugin, 44 tools+plugins;
+  Muhammad's OpenSkydive order steps 3+4 — ideas only, own clean
+  code, zero upstream/Mark-LVII code): Nova operates a virtual
+  demo desktop inside the app (Notepad / Calculator / Mail /
+  Files / Browser demo apps with real element geometry). Every
+  task becomes numbered steps; each target is ANNOTATED first
+  (highlight box + numbered callout + cursor marker in the GUI
+  overlay), then clicked/typed, then VERIFIED against demo
+  state. Sensitive demo steps (Send / Delete) pause the plan
+  behind Safety Guard approval — 'approve karo' resumes the
+  exact remaining plan, 'nahi karo' cancels, Esc x2 / 'nova
+  stop' blocks, mouse takeover pauses the armed session. Every
+  step lands in the audit timeline ('nova timeline'). Commands:
+  'demo desktop kholo', 'demo par notepad kholo aur ... likho',
+  'demo par calculator kholo 25+17', 'demo screen dikhao'.
+  Honest layer: the REAL desktop is never touched — it unlocks
+  only after demo pass + Muhammad's explicit OK. Research
+  basis (verified live 2026-12-17): Dec 14-16 2026 computer-use
+  agents (OpenAI Skydive / open OpenSkydive, DeepSeek Computer
+  Use, Gemini Agent) converged on live screen + on-screen
+  annotations, approval before risky actions, Esc x2 / mouse
+  takeover, virtual desktop first. Tests:
+  `tests/test_computer_control.py` (8 tests) + 164 regression
+  OK. Screenshots: day6-computer-control.png,
+  day6-demo-desktop-overlay.png.
+
 ## v0.7.0 — 2026-12-16 (Daily Upgrade Day 5)
 - **Nova Safety Guard — sensitive kaam pehle aapki approval**
   (new `safety_guard` plugin, 14th plugin, 43 tools+plugins;

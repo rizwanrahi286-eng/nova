@@ -999,3 +999,145 @@ class ApprovalOverlay(OverlayDialog):
         self.close()
         if self._on_decision is not None:
             self._on_decision(approved)
+
+
+class _DemoCanvas(QWidget):
+    """Painted virtual demo desktop (Day 6): app icons, the open
+    demo window with its elements, and Nova's annotations —
+    numbered highlight boxes on every target BEFORE the click,
+    plus a cursor marker on the last target."""
+
+    def __init__(self, state: dict, parent=None):
+        super().__init__(parent)
+        self._state = state or {}
+        self.setFixedSize(860, 484)  # 960x540 demo screen, scaled
+
+    def paintEvent(self, _event):  # noqa: N802 - Qt naming
+        from ..plugins.computer_control import APPS, SCREEN_H, SCREEN_W
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        sx, sy = self.width() / SCREEN_W, self.height() / SCREEN_H
+
+        def rect(r):
+            from PyQt6.QtCore import QRectF
+            return QRectF(r[0] * sx, r[1] * sy, r[2] * sx, r[3] * sy)
+
+        # Desktop background + taskbar.
+        p.fillRect(self.rect(), QColor("#0B1220"))
+        p.fillRect(0, int(500 * sy), self.width(),
+                   int(40 * sy), QColor("#111C30"))
+        p.setPen(QColor(MUTED))
+        p.setFont(mono_font(9))
+        p.drawText(12, int(525 * sy),
+                   "Nova Demo Desktop — asli computer band hai · "
+                   "Esc x2 = stop")
+        # App icons.
+        open_app = self._state.get("open_app")
+        for name, app in APPS.items():
+            r = rect(app["rect"])
+            p.setPen(QColor(CYAN if name == open_app else LINE))
+            p.setBrush(QColor("#12303A" if name == open_app
+                              else PANEL_2))
+            p.drawRoundedRect(r, 10, 10)
+            p.setPen(QColor(PAPER))
+            p.setFont(display_font(10, 600))
+            short = app["label"].replace(" (demo)", "")
+            p.drawText(r.adjusted(2, 0, -2, 0),
+                       Qt.AlignmentFlag.AlignCenter,
+                       f"{app['icon']}\n{short}")
+        # Open demo window + elements.
+        if open_app in APPS:
+            win = rect((280, 100, 480, 340))
+            p.setPen(QColor(CYAN))
+            p.setBrush(QColor(PANEL))
+            p.drawRoundedRect(win, 12, 12)
+            p.setPen(QColor(PAPER))
+            p.setFont(display_font(12, 700))
+            p.drawText(int(300 * sx), int(128 * sy),
+                       APPS[open_app]["label"])
+            content = {
+                "notepad": self._state.get("notepad_text", ""),
+                "calculator": (self._state.get("calc_expr", "")
+                               + (f" = {self._state.get('calc_result')}"
+                                  if self._state.get("calc_result")
+                                  is not None else "")),
+                "mail": self._state.get("mail_body", ""),
+                "files": ("(delete ho gayi)"
+                          if self._state.get("file_deleted")
+                          else "purani-report.txt"),
+                "browser": self._state.get("browser_url", ""),
+            }.get(open_app, "")
+            for el_name, el in APPS[open_app]["elements"].items():
+                r = rect(el["rect"])
+                is_button = el["kind"] == "button"
+                p.setPen(QColor(CYAN if is_button else LINE))
+                p.setBrush(QColor("#12303A" if is_button
+                                  else "#0E1626"))
+                p.drawRoundedRect(r, 8, 8)
+                p.setPen(QColor(PAPER))
+                p.setFont(display_font(10, 600 if is_button else 400))
+                label = el["label"]
+                if not is_button and content:
+                    label = content[:42]
+                p.drawText(r.adjusted(8, 0, -8, 0),
+                           Qt.AlignmentFlag.AlignVCenter
+                           | Qt.AlignmentFlag.AlignLeft, label)
+        # Annotations: numbered highlight on each target.
+        anns = self._state.get("last_annotations") or []
+        for ann in anns:
+            r = rect(ann["rect"]).adjusted(-4, -4, 4, 4)
+            p.setPen(QColor("#FFB020"))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r, 10, 10)
+            badge_r = 13
+            cx, cy = r.left(), r.top()
+            p.setBrush(QColor("#FFB020"))
+            p.setPen(QColor("#1A1200"))
+            p.drawEllipse(int(cx - badge_r), int(cy - badge_r),
+                          badge_r * 2, badge_r * 2)
+            p.setFont(display_font(11, 700))
+            p.drawText(int(cx - badge_r), int(cy - badge_r),
+                       badge_r * 2, badge_r * 2,
+                       Qt.AlignmentFlag.AlignCenter,
+                       str(ann.get("step", "?")))
+        # Cursor marker on the last target.
+        if anns:
+            x, y, w, h = anns[-1]["rect"]
+            cx, cy = (x + w / 2) * sx, (y + h / 2) * sy
+            p.setPen(QColor("#FFB020"))
+            p.setBrush(QColor("#FFB020"))
+            p.drawEllipse(int(cx - 5), int(cy - 5), 10, 10)
+        p.end()
+
+
+class DemoDesktopOverlay(OverlayDialog):
+    """Computer Control demo overlay (Day 6, 2026-12-17): the
+    virtual demo desktop with annotation highlights + the step
+    list, so the user sees every target Nova clicked and why.
+    The real desktop is never shown or touched here."""
+
+    def __init__(self, parent, state: dict):
+        super().__init__(parent, "🖥️ DEMO DESKTOP — COMPUTER CONTROL")
+        self.setFixedSize(920, 720)
+        self.body.addWidget(_DemoCanvas(state))
+        steps = (state or {}).get("last_steps") or []
+        if steps:
+            lines = "\n".join(
+                f"{'✅' if s.get('ok') else '⚠️'} Step {s['n']}: "
+                f"{s['label']} — {s.get('detail', '')}"
+                for s in steps)
+        else:
+            lines = "Abhi koi demo step nahi chala."
+        lab = QLabel(lines)
+        lab.setWordWrap(True)
+        lab.setStyleSheet(f"color: {PAPER};")
+        self.body.addWidget(lab)
+        hint = QLabel(
+            "Har step pehle annotate (peela highlight + number), "
+            "phir click/type, phir verify. Send/Delete par "
+            "approval, Esc do dafa = stop. Asli desktop sirf "
+            "aapki OK ke baad.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet(f"color: {MUTED};")
+        self.body.addWidget(hint)
+        self.body.addStretch()

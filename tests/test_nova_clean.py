@@ -138,8 +138,8 @@ class TestTools(unittest.TestCase):
         # the 5 ECC-port plugins landed 2026-12-05).
         self.assertEqual(len(self.registry.names()), 29)
         from nova.plugins import BUILTIN_NAMES
-        self.assertEqual(len(BUILTIN_NAMES), 14)
-        self.assertEqual(len(self.registry.names()) + len(BUILTIN_NAMES), 43)
+        self.assertEqual(len(BUILTIN_NAMES), 15)
+        self.assertEqual(len(self.registry.names()) + len(BUILTIN_NAMES), 44)
 
     def test_unknown_tool(self):
         self.assertIn("No tool named",
@@ -338,11 +338,11 @@ class TestPlugins(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_runner_discovers_fourteen(self):
+    def test_runner_discovers_fifteen(self):
         from nova.plugins import PluginRunner
         runner = PluginRunner()
         self.assertEqual(runner.names(),
-                         ["agent_team", "context_engine", "daily_engine", "first_run_greeting",
+                         ["agent_team", "computer_control", "context_engine", "daily_engine", "first_run_greeting",
                           "marketing_agent", "planner", "proactive_pulse", "safety_guard",
                           "security_reviewer",
                           "seo_specialist", "smart_memory", "task_memory",

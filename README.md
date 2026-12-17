@@ -11,7 +11,7 @@ is not touched by this project.
 - **Voice-first control** — Gemini Live voice loop (mic in, audio out,
   interruption, listening/thinking/speaking states) + text chat, always
   in sync: everything spoken is typed in the chat board as it is spoken.
-- **43 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
+- **44 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
   free), file organizer, bulk rename, system cleanup, startup manager,
   clipboard history, screen reader, battery/sleep/hibernate, reminders,
   notes, memory, web search, YouTube, and more. See `TOOLS.md`.
@@ -45,6 +45,14 @@ is not touched by this project.
   Esc twice stops everything instantly; mouse takeover pauses
   an armed control session; every decision is recorded in a
   local audit timeline ("nova timeline"), secrets redacted.
+- **Computer Control (v0.8.0, 2026-12-17)** — Nova operates a
+  virtual demo desktop (Notepad/Calculator/Mail/Files/Browser):
+  every task is numbered steps, each target annotated (highlight
+  + callout) before the click, then click/type and verify.
+  Demo Send/Delete pause for Safety Guard approval; Esc twice
+  stops; mouse takeover pauses. Try "demo desktop kholo" or
+  "demo par calculator kholo 25+17". The real desktop stays
+  untouched until demo pass + your OK.
 - **Memory** — per-user, local-first (JSON + SQLite). Nothing is
   uploaded. API keys are stored encrypted, never in plaintext.
 - **Open voice** — Nova listens to every voice (2026-12-06, Muhammad's

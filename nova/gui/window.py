@@ -105,6 +105,7 @@ except Exception:  # pragma: no cover - core not present yet
 from .auth_window import AuthWindow
 from .call_window import CallDialog
 from .overlays import (ApprovalOverlay, CharacterOverlay,
+                       DemoDesktopOverlay,
                        MemoryOverlay, ReportOverlay,
                        SettingsOverlay, SkillsOverlay)
 from .theme import (BG, CYAN_DEEP, GREY_DIM, GREY_TEXT, HEADER_HEIGHT,
@@ -182,6 +183,7 @@ class MainWindow(QMainWindow):
     _voice_text_sig = pyqtSignal(str)
     _voice_started_sig = pyqtSignal(int)                # generation
     _approval_sig = pyqtSignal(str, str)  # Safety Guard modal
+    _demo_sig = pyqtSignal(dict)  # Computer Control overlay
     _voice_start_failed_sig = pyqtSignal(int, str)      # generation, error
 
     def __init__(self, agent: Agent | None = None,
@@ -273,6 +275,9 @@ class MainWindow(QMainWindow):
         self._approval_sig.connect(self._show_approval_modal)
         self.agent.on_approval_needed = (
             lambda text, cat: self._approval_sig.emit(text, cat))
+        self._demo_sig.connect(self._show_demo_desktop)
+        self.agent.on_demo_desktop = (
+            lambda state: self._demo_sig.emit(state))
         _app = QApplication.instance()
         if _app is not None:
             _app.installEventFilter(self)
@@ -736,6 +741,9 @@ class MainWindow(QMainWindow):
         modal = ApprovalOverlay(self, text, category,
                                 on_decision=_decide)
         modal.show()
+
+    def _show_demo_desktop(self, state: dict) -> None:
+        DemoDesktopOverlay(self, state).show()
 
     def _ptt_toggle(self) -> None:
         if self._ptt_key_on:
