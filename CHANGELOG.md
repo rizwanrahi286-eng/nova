@@ -1,5 +1,27 @@
 # Nova Changelog
 
+## v0.9.0 — 2026-12-18 (Daily Upgrade Day 7)
+- **Nova Wave Flow — dashboard ke peeche zinda lehren**
+  (new `wave_flow` plugin, 16th plugin, 45 tools+plugins;
+  Muhammad's 2026-12-17 evening order: his wave-flow reel
+  animation — Wave Warp + CC Lens + Radial Fast Blur style —
+  inside Nova, navy/cyan, slow, professional, text never cut):
+  own clean sine-field + drifting-lens maths (`nova/wave_flow.py`,
+  pure + unit-tested) painted as a low-res field scaled smooth
+  plus translucent ribbon bands behind the whole dashboard.
+  State-reactive like Dec 2026 voice interfaces (verified live
+  2026-12-18: living colour field breathes idle, pulses
+  listening, swirls thinking, churns speaking; glass-lens voice
+  orbs 14 Dec with reduced-motion fallbacks): idle slow/dim,
+  listening alive, thinking faster, speaking fastest. Opaque
+  Stonic panels stay on top — readability unchanged at 1920 and
+  1366. Control: 'wave flow off' / 'lehren band karo' = static
+  reduced-motion frame (persisted, GUI updates live),
+  'wave flow on' resumes, 'wave flow status' reports;
+  NOVA_REDUCED_MOTION=1 also honoured. Tests:
+  `tests/test_wave_flow.py` (8 tests) + 201 regression OK.
+  Screenshots: day7-wave-flow.png, day7-wave-flow-1366.png.
+
 ## v0.8.0 — 2026-12-17 (Daily Upgrade Day 6)
 - **Nova Computer Control (demo desktop) + annotations overlay**
   (new `computer_control` plugin, 15th plugin, 44 tools+plugins;

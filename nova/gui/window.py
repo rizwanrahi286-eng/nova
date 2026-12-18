@@ -112,6 +112,7 @@ from .theme import (BG, CYAN_DEEP, GREY_DIM, GREY_TEXT, HEADER_HEIGHT,
                     LOGO_SIZE, PANEL, PANEL_2,
                     PANEL_BORDER, STONIC_CYAN, WHITE, display_font,
                     load_fonts, mono_font)
+from .wave_flow import WaveFlowBackground
 from .widgets import (ChamferPanel, ConnectorStrip, DottedGlobeWidget,
                       EtherealFigure, HubSuggestionButton, IsometricHubWidget,
                       RailButton, RobotIconWidget, ToggleSwitch)
@@ -184,6 +185,7 @@ class MainWindow(QMainWindow):
     _voice_started_sig = pyqtSignal(int)                # generation
     _approval_sig = pyqtSignal(str, str)  # Safety Guard modal
     _demo_sig = pyqtSignal(dict)  # Computer Control overlay
+    _wave_sig = pyqtSignal(bool)  # Wave Flow motion on/off
     _voice_start_failed_sig = pyqtSignal(int, str)      # generation, error
 
     def __init__(self, agent: Agent | None = None,
@@ -278,6 +280,10 @@ class MainWindow(QMainWindow):
         self._demo_sig.connect(self._show_demo_desktop)
         self.agent.on_demo_desktop = (
             lambda state: self._demo_sig.emit(state))
+        self._wave_sig.connect(
+            lambda on: self.wave_bg.set_motion(on))
+        self.agent.on_wave_flow_changed = (
+            lambda on: self._wave_sig.emit(on))
         _app = QApplication.instance()
         if _app is not None:
             _app.installEventFilter(self)
@@ -356,6 +362,11 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().resizeEvent(event)
+        wave = getattr(self, "wave_bg", None)
+        central = self.centralWidget()
+        if wave is not None and central is not None:
+            wave.setGeometry(central.rect())
+            wave.lower()
         self._apply_responsive()
         self._settle_passes = 0
         self._queue_settle()
@@ -756,13 +767,22 @@ class MainWindow(QMainWindow):
     # ── layout ─────────────────────────────────────────────────────────────
     def _build(self) -> None:
         central = QWidget()
+        # Wave Flow (Day 7): slow navy/cyan lehren behind the whole
+        # dashboard. Opaque panels sit on top — text never cut or
+        # overlapped; waves show in the gaps + header.
+        self.wave_bg = WaveFlowBackground(central)
+        from ..plugins import wave_flow as _wf
+        self.wave_bg.set_motion(
+            _wf.motion_on(self.agent.session_memory()))
         # The central widget paints the app background itself: the
         # scroll-area viewports below are transparent, so without
         # this the default (light) viewport colour shows through
         # around the centre column and through the panels' cut
         # corners.
-        central.setStyleSheet(f"background: {BG};")
+        central.setStyleSheet("background: transparent;")
         self.setCentralWidget(central)
+        self.wave_bg.setGeometry(central.rect())
+        self.wave_bg.lower()
         root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -822,7 +842,7 @@ class MainWindow(QMainWindow):
         bar.setObjectName("header_bar")
         bar.setFixedHeight(HEADER_HEIGHT + 4)  # 52px, the mockup's top bar
         bar.setStyleSheet(
-            f"QFrame#header_bar {{ background: {BG}; "
+            f"QFrame#header_bar {{ background: transparent; "
             f"border-bottom: 1px solid {PANEL_BORDER}; }}")
         lay = QHBoxLayout(bar)
         lay.setContentsMargins(14, 4, 10, 4)
@@ -1972,6 +1992,9 @@ class MainWindow(QMainWindow):
         self.status_pill.show()
         self.status_line.setText(status)
         self.figure.set_state(fig_state)
+        wave = getattr(self, "wave_bg", None)
+        if wave is not None:
+            wave.set_state(fig_state)
         if state in ("idle", "closed"):
             self.figure.set_audio_level(0.0)
         self._update_voice_rows(state)

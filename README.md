@@ -11,7 +11,7 @@ is not touched by this project.
 - **Voice-first control** — Gemini Live voice loop (mic in, audio out,
   interruption, listening/thinking/speaking states) + text chat, always
   in sync: everything spoken is typed in the chat board as it is spoken.
-- **44 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
+- **45 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
   free), file organizer, bulk rename, system cleanup, startup manager,
   clipboard history, screen reader, battery/sleep/hibernate, reminders,
   notes, memory, web search, YouTube, and more. See `TOOLS.md`.
@@ -53,6 +53,13 @@ is not touched by this project.
   stops; mouse takeover pauses. Try "demo desktop kholo" or
   "demo par calculator kholo 25+17". The real desktop stays
   untouched until demo pass + your OK.
+- **Wave Flow (v0.9.0, 2026-12-18)** — slow navy/cyan fluid waves
+  flow behind the whole dashboard (Muhammad's wave-animation
+  order), reacting to Nova's state: idle slow + dim, listening
+  alive, thinking swirling, speaking fastest. Panels stay opaque
+  on top so text is always clear. "wave flow off" / "lehren band
+  karo" freezes a calm static frame (reduced motion, persisted);
+  "wave flow on" resumes.
 - **Memory** — per-user, local-first (JSON + SQLite). Nothing is
   uploaded. API keys are stored encrypted, never in plaintext.
 - **Open voice** — Nova listens to every voice (2026-12-06, Muhammad's

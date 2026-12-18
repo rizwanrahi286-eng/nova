@@ -78,6 +78,7 @@ CAPABILITIES_MESSAGE = (
     "• Wake Word — 'Hey Nova' keh kar bulayein; 'quiet mode on' par sirf bulane par jawab doon ga\n"
     "• Safety Guard — sensitive kaam (bhejna/delete/payment) pehle aapki approval, Esc do dafa = stop, 'nova timeline' par audit log\n"
     "• Computer Control — demo desktop par annotated steps mein click/type + verify, 'demo desktop kholo' bolein (asli computer aapki OK ke baad)\n"
+    "• Wave Flow — dashboard ke peeche navy/cyan lehren jo meri halat ke saath chalti hain, 'wave flow off' par ruk jati hain\n"
     "• System Control — apps, files aur settings, aapke ek kehne par\n"
     "• Websites aur Social Media — check karna aur manage karna.\n"
     "Bas bolein ya likhein — main hazir hoon."
@@ -137,6 +138,9 @@ class Agent:
         # Computer Control (Day 6): GUI sets this to show the
         # annotated demo-desktop overlay after a demo run.
         self.on_demo_desktop = None
+        # Wave Flow (Day 7): GUI sets this to start/stop the
+        # dashboard wave animation live on 'wave flow on/off'.
+        self.on_wave_flow_changed = None
 
     # -- model ---------------------------------------------------------------
     def model(self) -> GeminiText | None:
@@ -321,6 +325,19 @@ class Agent:
     def _answer(self, text: str, lang: str,
                 _approved: bool = False) -> str:
         low = text.lower()
+        # Wave Flow (Day 7 daily upgrade, 2026-12-18; Muhammad's
+        # 2026-12-17 wave animation order): dashboard waves on/off.
+        if any(w in low for w in ("wave flow off", "lehren band",
+                                  "wave band", "animation band")):
+            return self.plugins.run("wave_flow", {"action": "off"},
+                                    session_memory=self.session_memory())
+        if any(w in low for w in ("wave flow on", "lehren chalao",
+                                  "wave chalao", "animation chalao")):
+            return self.plugins.run("wave_flow", {"action": "on"},
+                                    session_memory=self.session_memory())
+        if "wave flow" in low or "lehren" in low:
+            return self.plugins.run("wave_flow", {"action": "status"},
+                                    session_memory=self.session_memory())
         # Wake Word (Day 4 daily upgrade, 2026-12-15): "Hey Nova ..."
         # at the start wakes + runs the rest in one breath; bare
         # wake answers with the check-in. Quiet-mode toggles here.

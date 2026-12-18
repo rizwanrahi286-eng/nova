@@ -97,7 +97,7 @@ class ComputerControlTest(unittest.TestCase):
 
     def test_plugin_registered_and_capabilities(self):
         self.assertIn("computer_control", PluginRunner().names())
-        self.assertEqual(len(PluginRunner().names()), 15)
+        self.assertEqual(len(PluginRunner().names()), 16)
         self.assertIn("Computer Control", CAPABILITIES_MESSAGE)
 
 
