@@ -1,5 +1,31 @@
 # Nova Changelog
 
+## v0.10.0 — 2026-12-19 (Daily Upgrade Day 8)
+- **Nova Task Chains — aik goal, kai apps** (new `task_chains`
+  plugin, 17th plugin, 46 tools+plugins): one sentence runs across
+  the demo desktop — note likho -> calculator hisaab -> mail mein
+  note + jawab bhej do — with data carried between apps
+  ({note_text} / {calc_result} resolved from live demo state at run
+  time, never guessed). Every step annotated + verified by Computer
+  Control; the sensitive Send step pauses the whole chain behind
+  Safety Guard approval ('approve karo' resumes the exact remaining
+  steps, 'nahi karo' cancels, nothing sent). Checkpoint record
+  (id/goal/apps/progress/status) persists locally — 'chain status'
+  survives restart, 'chain history' lists past chains, every
+  transition in the audit timeline. Duplicate guard: re-running an
+  identical completed chain is refused (no double-send) unless the
+  user says 'dobara'; a paused chain is never restarted. Draft
+  chains (no send) complete without approval. Real desktop still
+  untouched — demo pass + Muhammad OK first. Research basis
+  (verified live 2026-12-19): Dec 2026 cross-app "agentic
+  workspaces" — Gemini agent/minis (9 Dec) coordinating Gmail/
+  Drive/Docs, Gartner coworking agents (8 Dec), Claude Duet
+  approval-before-send — one goal, steps across apps, durable
+  state, approval before consequential actions. Tests:
+  `tests/test_task_chains.py` (8 tests); full suite 438 tests
+  (1 skip) with 2 stale plugin-count tests corrected to 17/46.
+  Screenshots: day8-task-chains.png, day8-task-chains-1366.png.
+
 ## v0.9.0 — 2026-12-18 (Daily Upgrade Day 7)
 - **Nova Wave Flow — dashboard ke peeche zinda lehren**
   (new `wave_flow` plugin, 16th plugin, 45 tools+plugins;

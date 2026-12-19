@@ -292,11 +292,11 @@ class TestNoOpacityEntrance(unittest.TestCase):
 
 
 class TestFeaturesIntact(unittest.TestCase):
-    def test_29_tools_plus_16_plugins(self):
+    def test_29_tools_plus_17_plugins(self):
         tmp = tempfile.mkdtemp(prefix="nova-stonic-feat-")
         agent = Agent(paths=NovaPaths(Path(tmp)))
         self.assertEqual(len(agent.tools.names()), 29)
-        self.assertEqual(len(agent.plugins.names()), 16)
+        self.assertEqual(len(agent.plugins.names()), 17)
 
     def test_original_voice_kept(self):
         self.assertEqual(TTSEngine().speed, 1.0)

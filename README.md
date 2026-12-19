@@ -11,7 +11,7 @@ is not touched by this project.
 - **Voice-first control** — Gemini Live voice loop (mic in, audio out,
   interruption, listening/thinking/speaking states) + text chat, always
   in sync: everything spoken is typed in the chat board as it is spoken.
-- **45 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
+- **46 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
   free), file organizer, bulk rename, system cleanup, startup manager,
   clipboard history, screen reader, battery/sleep/hibernate, reminders,
   notes, memory, web search, YouTube, and more. See `TOOLS.md`.
@@ -60,6 +60,14 @@ is not touched by this project.
   on top so text is always clear. "wave flow off" / "lehren band
   karo" freezes a calm static frame (reduced motion, persisted);
   "wave flow on" resumes.
+- **Task Chains (v0.10.0, 2026-12-19)** — one goal across demo
+  apps: "task chain chalao: note mein 'Invoice ready hai' likho,
+  calculator par 25+17 karo, phir mail mein note aur jawab bhej
+  do". Data carries between apps (note + calc result land in the
+  mail), every step annotated + verified, Send pauses for your
+  approval, the chain is checkpointed ("chain status" survives a
+  restart) and an identical completed chain is refused so nothing
+  is ever sent twice ("dobara" overrides).
 - **Memory** — per-user, local-first (JSON + SQLite). Nothing is
   uploaded. API keys are stored encrypted, never in plaintext.
 - **Open voice** — Nova listens to every voice (2026-12-06, Muhammad's

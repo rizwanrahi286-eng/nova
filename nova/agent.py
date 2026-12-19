@@ -79,6 +79,7 @@ CAPABILITIES_MESSAGE = (
     "• Safety Guard — sensitive kaam (bhejna/delete/payment) pehle aapki approval, Esc do dafa = stop, 'nova timeline' par audit log\n"
     "• Computer Control — demo desktop par annotated steps mein click/type + verify, 'demo desktop kholo' bolein (asli computer aapki OK ke baad)\n"
     "• Wave Flow — dashboard ke peeche navy/cyan lehren jo meri halat ke saath chalti hain, 'wave flow off' par ruk jati hain\n"
+    "• Task Chains — aik goal kai apps mein: note likho, hisaab karo, mail bhej do; 'task chain chalao' bolein, bhejne se pehle approval loon ga\n"
     "• System Control — apps, files aur settings, aapke ek kehne par\n"
     "• Websites aur Social Media — check karna aur manage karna.\n"
     "Bas bolein ya likhein — main hazir hoon."
@@ -400,9 +401,12 @@ class Agent:
                 return "Koi pending approval nahi hai."
             from .plugins import computer_control as _cc
             if _cc.has_pending_plan(_sm):
+                _resumed = _cc.resume_plan(_sm) or ""
+                from .plugins import task_chains as _tc
+                _closed = _tc.on_approved(_sm)
                 return ("✅ Approve ho gaya — demo plan aage "
-                        "barhata hoon:\n" + (_cc.resume_plan(_sm)
-                                             or ""))
+                        "barhata hoon:\n" + _resumed
+                        + ("\n" + _closed if _closed else ""))
             return ("✅ Approve ho gaya — ab karta hoon:\n"
                     + self._answer(_original, lang, _approved=True))
         if _sg.pending(_sm) and any(
@@ -414,7 +418,23 @@ class Agent:
                                     session_memory=_sm)
             from .plugins import computer_control as _cc
             _cancelled = _cc.cancel_plan(_sm)
-            return _rej + ("\n" + _cancelled if _cancelled else "")
+            from .plugins import task_chains as _tc
+            _chain = _tc.on_rejected(_sm)
+            return (_rej + ("\n" + _cancelled if _cancelled else "")
+                    + ("\n" + _chain if _chain else ""))
+        # Task Chains (Day 8 daily upgrade, 2026-12-19): one goal
+        # across demo apps (note -> calculator -> mail), checkpoint
+        # + duplicate guard; sensitive step pauses in the plugin.
+        if any(w in low for w in ("task chain", "chain chalao",
+                                  "chain status", "chain history",
+                                  "multi-app", "multi app")):
+            _action = ("status" if "status" in low
+                       else "history" if "history" in low else "run")
+            return self.plugins.run(
+                "task_chains",
+                {"action": _action, "text": text,
+                 "force": "dobara" in low},
+                session_memory=_sm)
         # Computer Control demo (Day 6 daily upgrade, 2026-12-17;
         # OpenSkydive order steps 3+4): annotated steps on the
         # virtual demo desktop, behind Safety Guard. Checked

@@ -218,6 +218,11 @@ def _step(steps, kind, app, element, label, text=""):
     })
 
 
+# Public alias: Task Chains (Day 8) builds multi-app plans with the
+# same annotated-step model.
+make_step = _step
+
+
 def _quoted(text: str) -> str:
     m = re.search(r"[\"'“](.+?)[\"'”]", text)
     return m.group(1).strip() if m else ""
@@ -310,6 +315,17 @@ def _apply_step(state: dict, step: dict) -> tuple[bool, str]:
         return False, f"{APPS[app]['label']} khula nahi hai"
     if kind == "type":
         text = step.get("text", "")
+        # Task Chains data flow: placeholders resolve from live demo
+        # state at run time (note written earlier, calc result...).
+        for key in ("note_text", "calc_expr", "calc_result"):
+            placeholder = "{" + ("notepad_text" if key == "note_text"
+                                 else key) + "}"
+            state_key = "notepad_text" if key == "note_text" else key
+            if placeholder in text:
+                text = text.replace(placeholder,
+                                    str(state.get(state_key, "")))
+        text = text.replace("{note_text}",
+                            str(state.get("notepad_text", "")))
         if app == "notepad":
             state["notepad_text"] = text
             state["notepad_saved"] = False
@@ -317,6 +333,9 @@ def _apply_step(state: dict, step: dict) -> tuple[bool, str]:
         if app == "calculator":
             state["calc_expr"] = text
             return state["calc_expr"] == text, f"hisaab: {text}"
+        if app == "mail" and element == "to_field":
+            state["mail_to"] = text
+            return state["mail_to"] == text, f"address likha: {text}"
         if app == "mail":
             state["mail_body"] = text
             return state["mail_body"] == text, f"message likha: “{text}”"

@@ -1,6 +1,6 @@
-# Nova — the 45 tools + plugins (P1 clean rebuild)
+# Nova — the 46 tools + plugins (P1 clean rebuild)
 
-29 tools + 16 plugins = 45. The v1 catalogue was 29 + 4 = 33; the 5
+29 tools + 17 plugins = 46. The v1 catalogue was 29 + 4 = 33; the 5
 ECC-port plugins (planner, security_reviewer, video_editing,
 marketing_agent, seo_specialist) landed 2026-12-05 — original Nova
 code adapting the ECC workflows (affaan-m/ECC, MIT), zero Mark-LVII
@@ -43,7 +43,7 @@ confirmation.
 | 28 | save_memory | Save a fact | Secrets (key/token/password) are REFUSED |
 | 29 | recall_memory | Search memory by keyword | |
 
-## Plugins (14, in `nova/plugins/`)
+## Plugins (17, in `nova/plugins/`)
 
 | Plugin | What it does |
 |---|---|
@@ -61,6 +61,7 @@ confirmation.
 | wake_word | Wake word 'Hey Nova'/'Nova suno' (start-anchored, false-positive guard) + quiet mode (voice replies only when called; off by default) |
 | safety_guard | Two-tier safety: sensitive actions (send/delete/pay/install/shutdown/publish) pause for approval (chat/voice/GUI modal), Esc x2 instant stop, mouse-takeover pause, local audit timeline ('nova timeline') |
 | computer_control | Computer control on virtual demo desktop: annotated numbered steps (highlight before click), click/type + verify, demo Send/Delete pause for approval, Esc x2 stop, mouse-takeover pause; real desktop untouched until user OK |
+| task_chains | Multi-app task chains on demo desktop: note -> calculator -> mail with data carried between apps, approval before Send, checkpoint/status/history, duplicate completed chain refused (no double-send) |
 | wave_flow | Dashboard wave background control: 'wave flow on/off/status', 'lehren band karo' (off = static reduced-motion frame, persisted) |
 | seo_specialist | ECC seo-specialist workflow: on-page audit of supplied HTML (title, meta description, headings, alt text, canonical, robots, JSON-LD, thin content, internal links) with severity + fix; never claims live ranking/crawl/Core Web Vitals data |
 
