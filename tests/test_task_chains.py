@@ -114,7 +114,7 @@ class TaskChainsTest(unittest.TestCase):
         self.assertEqual([s["n"] for s in steps],
                          list(range(1, len(steps) + 1)))
         self.assertIn("task_chains", PluginRunner().names())
-        self.assertEqual(len(PluginRunner().names()), 17)
+        self.assertEqual(len(PluginRunner().names()), 18)
         self.assertIn("Task Chains", CAPABILITIES_MESSAGE)
 
 

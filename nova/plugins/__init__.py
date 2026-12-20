@@ -22,7 +22,7 @@ passes in; plugins read shared pieces from it:
 
 Plugins are discovered from this package (task_memory, agent_team,
 daily_engine, first_run_greeting, planner, security_reviewer,
-video_editing, marketing_agent, seo_specialist, proactive_pulse, smart_memory, context_engine, wake_word, safety_guard, computer_control, wave_flow, task_chains). Nothing is registered
+video_editing, marketing_agent, seo_specialist, proactive_pulse, smart_memory, context_engine, wake_word, safety_guard, computer_control, wave_flow, task_chains, routines). Nothing is registered
 by hand — a new file in this package with a PLUGIN dict is picked up.
 """
 
@@ -34,12 +34,12 @@ import pkgutil
 from . import (agent_team, computer_control, context_engine, daily_engine, first_run_greeting,
                marketing_agent, planner, proactive_pulse, security_reviewer,
                safety_guard, seo_specialist, smart_memory,
-               task_memory, video_editing, wake_word, wave_flow, task_chains)
+               task_memory, video_editing, wake_word, wave_flow, task_chains, routines)
 
 _BUILTINS = (task_memory, agent_team, computer_control, daily_engine, first_run_greeting,
              planner, security_reviewer, video_editing, marketing_agent,
              seo_specialist, proactive_pulse, smart_memory, context_engine,
-             wake_word, safety_guard, wave_flow, task_chains)
+             wake_word, safety_guard, wave_flow, task_chains, routines)
 
 __all__ = ["PluginRunner", "BUILTIN_NAMES"]
 

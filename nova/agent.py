@@ -80,6 +80,7 @@ CAPABILITIES_MESSAGE = (
     "• Computer Control — demo desktop par annotated steps mein click/type + verify, 'demo desktop kholo' bolein (asli computer aapki OK ke baad)\n"
     "• Wave Flow — dashboard ke peeche navy/cyan lehren jo meri halat ke saath chalti hain, 'wave flow off' par ruk jati hain\n"
     "• Task Chains — aik goal kai apps mein: note likho, hisaab karo, mail bhej do; 'task chain chalao' bolein, bhejne se pehle approval loon ga\n"
+    "• Routines — roz/weekday scheduled kaam khud chale: 'routine banao: roz subah 9 baje pulse check-in' bolein, miss slot catch-up aik dafa, bhejne se pehle approval phir bhi\n"
     "• System Control — apps, files aur settings, aapke ek kehne par\n"
     "• Websites aur Social Media — check karna aur manage karna.\n"
     "Bas bolein ya likhein — main hazir hoon."
@@ -435,6 +436,34 @@ class Agent:
                 {"action": _action, "text": text,
                  "force": "dobara" in low},
                 session_memory=_sm)
+        # Routines (Day 9 daily upgrade, 2026-12-20): scheduled
+        # pulse/chain/reminder. Routed before the generic gate —
+        # creating a schedule sends nothing; a chain routine
+        # still pauses at Safety Guard approval when it runs.
+        if "routine" in low:
+            if any(w in low for w in ("banao", "bana do", "create",
+                                      "schedule karo", "set karo")):
+                _raction = "create"
+            elif any(w in low for w in ("pause", "band karo",
+                                        "rok do")):
+                _raction = "pause"
+            elif any(w in low for w in ("resume", "phir chalao",
+                                        "dobara on")):
+                _raction = "resume"
+            elif any(w in low for w in ("delete", "hatao",
+                                        "khatam karo")):
+                _raction = "delete"
+            elif "history" in low:
+                _raction = "history"
+            elif any(w in low for w in ("check", "due")):
+                _raction = "due"
+            elif any(w in low for w in ("chalao", "run", "test")):
+                _raction = "run_now"
+            else:
+                _raction = "list"
+            return self.plugins.run(
+                "routines", {"action": _raction, "text": text},
+                session_memory=_sm)
         # Computer Control demo (Day 6 daily upgrade, 2026-12-17;
         # OpenSkydive order steps 3+4): annotated steps on the
         # virtual demo desktop, behind Safety Guard. Checked
@@ -466,9 +495,14 @@ class Agent:
         if any(w in low for w in ("nova check-in", "nova checkin",
                                   "check in karo", "din shuru",
                                   "aaj ka plan", "context engine")):
-            return self.plugins.run("context_engine",
-                                    {"action": "checkin"},
-                                    session_memory=self.session_memory())
+            _reply = self.plugins.run(
+                "context_engine", {"action": "checkin"},
+                session_memory=self.session_memory())
+            # Routines catch-up (Day 9): missed slots run once
+            # at check-in, never twice.
+            from .plugins import routines as _rt
+            _due = _rt.run_due(self.session_memory())
+            return _reply + ("\n\n" + _due if _due else "")
         # Smart Memory intents (Day 2 daily upgrade, 2026-12-13).
         if any(w in low for w in ("mere baare mein kya yaad", "kya yaad hai",
                                   "smart memory", "meri profile",

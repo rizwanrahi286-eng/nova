@@ -181,7 +181,7 @@ class TestFeaturesIntactAfterReset(unittest.TestCase):
         agent = Agent(paths=NovaPaths(Path(tmp)))
         total = len(agent.tools.names())
         self.assertEqual(total, 29)
-        self.assertEqual(len(agent.plugins.names()), 17)
+        self.assertEqual(len(agent.plugins.names()), 18)
 
 
 if __name__ == "__main__":

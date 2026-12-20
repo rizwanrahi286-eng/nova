@@ -1,5 +1,27 @@
 # Nova Changelog
 
+## v0.11.0 — 2026-12-20 (Daily Upgrade Day 9)
+- **Nova Routines — scheduled kaam jo khud chale** (new `routines`
+  plugin, 18th plugin, 47 tools+plugins): plain-words schedules in
+  English + Roman Urdu ("roz subah 9 baje", "weekdays 8:30",
+  "har jumma shaam 7 baje", "daily at 21:00"; no clear time = no
+  guess, plain refusal). Three kinds: Pulse check-in, a saved
+  Task Chain on the demo desktop, or a reminder. Due engine with
+  slot guard (a slot runs at most once, never double), missed
+  slots catch up once at next check-in/'routines check' labelled
+  as catch-up, run-now test ("routine 1 chalao") without consuming
+  today's slot, pause/resume/delete/list with next run, run
+  history, every transition in the audit timeline. A chain
+  routine's Send step still pauses for Safety Guard approval —
+  a schedule never bypasses approval. Honest limit: routines run
+  while Nova is running or catch up at next open; no cloud claim.
+  Research basis (verified live 2026-12-20): scheduled AI routines
+  mainstream Dec 2026 — ChatGPT Tasks (3-15 active by plan),
+  Gemini schedules (up to 10), Claude scheduled tasks (hourly/
+  daily/weekly/weekdays, run-now), Grok Automations; send/change
+  actions pause for approval. Tests: `tests/test_routines.py`
+  (8 tests). Screenshots: day9-routines.png, day9-routines-1366.png.
+
 ## v0.10.0 — 2026-12-19 (Daily Upgrade Day 8)
 - **Nova Task Chains — aik goal, kai apps** (new `task_chains`
   plugin, 17th plugin, 46 tools+plugins): one sentence runs across

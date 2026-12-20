@@ -296,7 +296,7 @@ class TestFeaturesIntact(unittest.TestCase):
         tmp = tempfile.mkdtemp(prefix="nova-stonic-feat-")
         agent = Agent(paths=NovaPaths(Path(tmp)))
         self.assertEqual(len(agent.tools.names()), 29)
-        self.assertEqual(len(agent.plugins.names()), 17)
+        self.assertEqual(len(agent.plugins.names()), 18)
 
     def test_original_voice_kept(self):
         self.assertEqual(TTSEngine().speed, 1.0)
