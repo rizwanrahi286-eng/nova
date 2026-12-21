@@ -423,6 +423,34 @@ class Agent:
             _chain = _tc.on_rejected(_sm)
             return (_rej + ("\n" + _cancelled if _cancelled else "")
                     + ("\n" + _chain if _chain else ""))
+        # Chain Templates (Day 10 daily upgrade, 2026-12-21):
+        # reusable chain + {variables}; missing value = ask,
+        # never guess. Routed before Task Chains (a template
+        # command contains chain words); its Send still pauses
+        # at Safety Guard inside the chain.
+        if "template" in low:
+            if "import" in low:
+                _taction = "import"
+            elif "aakhri chain" in low or "last chain" in low:
+                _taction = "save_last"
+            elif any(w in low for w in ("banao", "bana do",
+                                        "save karo", "create")):
+                _taction = "save"
+            elif any(w in low for w in ("delete", "hatao",
+                                        "khatam karo")):
+                _taction = "delete"
+            elif "export" in low:
+                _taction = "export"
+            elif any(w in low for w in ("chalao", "run karo")):
+                _taction = "run"
+            elif "templates" in low or "list" in low:
+                _taction = "list"
+            else:
+                _taction = "show"
+            return self.plugins.run(
+                "chain_templates",
+                {"action": _taction, "text": text},
+                session_memory=_sm)
         # Task Chains (Day 8 daily upgrade, 2026-12-19): one goal
         # across demo apps (note -> calculator -> mail), checkpoint
         # + duplicate guard; sensitive step pauses in the plugin.

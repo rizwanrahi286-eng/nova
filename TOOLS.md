@@ -1,6 +1,6 @@
-# Nova — the 47 tools + plugins (P1 clean rebuild)
+# Nova — the 48 tools + plugins (P1 clean rebuild)
 
-29 tools + 18 plugins = 47. The v1 catalogue was 29 + 4 = 33; the 5
+29 tools + 19 plugins = 48. The v1 catalogue was 29 + 4 = 33; the 5
 ECC-port plugins (planner, security_reviewer, video_editing,
 marketing_agent, seo_specialist) landed 2026-12-05 — original Nova
 code adapting the ECC workflows (affaan-m/ECC, MIT), zero Mark-LVII
@@ -43,7 +43,7 @@ confirmation.
 | 28 | save_memory | Save a fact | Secrets (key/token/password) are REFUSED |
 | 29 | recall_memory | Search memory by keyword | |
 
-## Plugins (18, in `nova/plugins/`)
+## Plugins (19, in `nova/plugins/`)
 
 | Plugin | What it does |
 |---|---|
@@ -64,6 +64,7 @@ confirmation.
 | task_chains | Multi-app task chains on demo desktop: note -> calculator -> mail with data carried between apps, approval before Send, checkpoint/status/history, duplicate completed chain refused (no double-send) |
 | wave_flow | Dashboard wave background control: 'wave flow on/off/status', 'lehren band karo' (off = static reduced-motion frame, persisted) |
 | routines | Scheduled routines in plain words (EN + Roman Urdu): daily/weekday/weekly pulse check-in, saved Task Chain, or reminder; run-now test, pause/resume/delete/history, missed-slot catch-up once at check-in, slot guard no double-run; chain Send still pauses for approval |
+| chain_templates | Reusable Task Chain templates with {variables} + {var=default}: save once, run with fresh values, missing value asked (never guessed, nothing half-runs), versioned re-saves, save-last-chain, JSON export/import, secrets refused; Send still approval-first |
 | seo_specialist | ECC seo-specialist workflow: on-page audit of supplied HTML (title, meta description, headings, alt text, canonical, robots, JSON-LD, thin content, internal links) with severity + fix; never claims live ranking/crawl/Core Web Vitals data |
 
 ## "Obvious safe version" implementations

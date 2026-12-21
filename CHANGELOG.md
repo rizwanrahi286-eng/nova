@@ -1,5 +1,30 @@
 # Nova Changelog
 
+## v0.12.0 — 2026-12-21 (Daily Upgrade Day 10)
+- **Nova Chain Templates — aik dafa banao, har dafa naye values**
+  (new `chain_templates` plugin, 19th plugin, 48 tools+plugins):
+  save any Task Chain once as a named template with fill-in
+  {variables} and optional {var=default} ("template banao invoice:
+  note mein '{message}' likho, calculator par {amount}+{tax}
+  karo, phir mail mein note aur jawab bhej do"), run it with fresh
+  values in one sentence ("template invoice chalao
+  message=Invoice ready hai, amount=100, tax=17"). Missing value =
+  Nova asks plainly and runs nothing — never guesses, never
+  half-runs. Re-saving a name bumps its version, run count +
+  last-run tracked, "aakhri chain ko template banao naam X" saves
+  the last chain, portable JSON export/import, secrets refused in
+  templates, every change in the audit timeline. A template's
+  Send step still pauses for Safety Guard approval and the
+  duplicate guard still blocks an identical re-run. Research
+  basis (verified live 2026-12-21): reusable saved work went
+  mainstream — ChatGPT retired custom GPTs 11 Dec 2026 for
+  plugins/skills, Google replacing Gems with skills, Claude
+  Projects, Agent Skills open standard — but none has native
+  fill-in fields or asks for a missing input; that gap is this
+  feature. Tests: `tests/test_chain_templates.py` (8 tests).
+  Screenshots: day10-chain-templates.png,
+  day10-chain-templates-1366.png.
+
 ## v0.11.0 — 2026-12-20 (Daily Upgrade Day 9)
 - **Nova Routines — scheduled kaam jo khud chale** (new `routines`
   plugin, 18th plugin, 47 tools+plugins): plain-words schedules in

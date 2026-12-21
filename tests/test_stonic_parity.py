@@ -5,7 +5,7 @@ Covers the full-stack Stonic feature parity in the same build:
   * Voice — male/female pick (Piper fasih/aegis, Kokoro af_heart,
     Gemini Live Aoede/Puck/Charon); open voice, no verification.
   * Memory — real saved memories listed, not sample data.
-  * Skills — real 29 tools + 18 plugins = 47, critical actions ask.
+  * Skills — real 29 tools + 19 plugins = 48, critical actions ask.
   * Push-to-talk key setting + hands-free; wake phrase stored.
   * Your World — 3 picks + date-only line (front v7 mockup).
   * Nova Remote / Call — in-app call screen (timer, mute, end,
@@ -150,7 +150,7 @@ class TestMemoryAndSkillsReal(unittest.TestCase):
                         "saved memory not listed")
         dlg.close()
 
-    def test_skills_overlay_lists_47_and_asks_first(self):
+    def test_skills_overlay_lists_48_and_asks_first(self):
         from nova.gui.overlays import SkillsOverlay
         _app()
         agent = _agent()
@@ -158,7 +158,7 @@ class TestMemoryAndSkillsReal(unittest.TestCase):
         dlg.show()
         _app().processEvents()
         labels = [w.text() for w in dlg.findChildren(QLabel)]
-        self.assertTrue(any("29 tools + 18 plugins = 47" in t
+        self.assertTrue(any("29 tools + 19 plugins = 48" in t
                             for t in labels))
         self.assertTrue(any("agent_team" in t for t in labels))
         self.assertTrue(any("asks first" in t for t in labels))

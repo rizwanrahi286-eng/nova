@@ -113,7 +113,7 @@ class RoutinesTest(unittest.TestCase):
         self.agent.handle_text("routine 1 chalao")
         reply = self.agent.handle_text("routine history")
         self.assertIn("Pulse check-in", reply)
-        self.assertEqual(len(PluginRunner().names()), 18)
+        self.assertEqual(len(PluginRunner().names()), 19)
         self.assertIn("routines", PluginRunner().names())
 
 

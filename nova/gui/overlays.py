@@ -210,7 +210,7 @@ class SkillsOverlay(OverlayDialog):
             "Apps & System": ["open_app", "computer_control",
                               "computer_settings", "desktop_control",
                               "system_info", "startup_manager", "reminder",
-                              "routines"],
+                              "routines", "chain_templates"],
             "Files": ["file_controller", "file_organizer", "bulk_rename",
                       "system_cleanup", "file_processor"],
             "Screen & Clipboard": ["screen_reader", "clipboard_history"],

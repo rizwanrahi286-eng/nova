@@ -11,7 +11,7 @@ is not touched by this project.
 - **Voice-first control** — Gemini Live voice loop (mic in, audio out,
   interruption, listening/thinking/speaking states) + text chat, always
   in sync: everything spoken is typed in the chat board as it is spoken.
-- **47 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
+- **48 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
   free), file organizer, bulk rename, system cleanup, startup manager,
   clipboard history, screen reader, battery/sleep/hibernate, reminders,
   notes, memory, web search, YouTube, and more. See `TOOLS.md`.
@@ -78,6 +78,16 @@ is not touched by this project.
   your approval: a schedule never bypasses Safety Guard. Honest
   limit: routines run while Nova is running, or catch up at next
   open — no cloud claim.
+- **Chain Templates (v0.12.0, 2026-12-21)** — save a Task Chain
+  once with fill-in variables: "template banao invoice: note mein
+  '{message}' likho, calculator par {amount}+{tax} karo, phir mail
+  mein note aur jawab bhej do", then run it with fresh values:
+  "template invoice chalao message=Invoice ready hai, amount=100,
+  tax=17". Missing a value? Nova asks and runs nothing — never
+  guesses. {var=default} supported, re-saving bumps the version,
+  "aakhri chain ko template banao naam X" saves the last chain,
+  templates export/import as portable JSON, secrets refused, and
+  the Send step still pauses for your approval.
 - **Memory** — per-user, local-first (JSON + SQLite). Nothing is
   uploaded. API keys are stored encrypted, never in plaintext.
 - **Open voice** — Nova listens to every voice (2026-12-06, Muhammad's
