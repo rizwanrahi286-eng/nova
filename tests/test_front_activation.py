@@ -93,7 +93,7 @@ class FrontActivationTest(unittest.TestCase):
 
     def test_plugin_registered_count(self):
         self.assertIn("front_activation", BUILTIN_NAMES)
-        self.assertEqual(len(BUILTIN_NAMES), 33)
+        self.assertEqual(len(BUILTIN_NAMES), 34)
 
 
 if __name__ == "__main__":
