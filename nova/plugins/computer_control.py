@@ -56,7 +56,9 @@ PLUGIN = {
         "approval; Esc x2 stops, mouse takeover pauses. Real "
         "desktop is never touched until demo pass + user OK. "
         "Actions: demo | status | screen | resume_plan | "
-        "cancel_plan."
+        "cancel_plan | full (real desktop: open browser/app, "
+        "already-open detect + focus, new-tab search, file, "
+        "type, click; send/delete/pay approval-first)."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -66,7 +68,8 @@ PLUGIN = {
                 "description": "demo | status | screen | "
                                "resume_plan | cancel_plan",
                 "enum": ["demo", "status", "screen", "resume_plan",
-                         "cancel_plan"],
+                         "cancel_plan", "full", "resume_full",
+                         "cancel_full"],
             },
             "text": {"type": "STRING",
                      "description": "Demo task in plain words"},
@@ -502,8 +505,11 @@ def screen_text(session_memory=None) -> str:
 def status_text(session_memory=None) -> str:
     state = load_state(session_memory)
     return (
-        "Nova Computer Control: DEMO desktop mode (asli computer "
-        "band hai — pehle demo, phir aapki OK).\n"
+        "Nova Computer Control: asli computer par kaam karta "
+        "hai — 'browser kholo', 'brave mein search karo', "
+        "'notepad kholo', 'youtube kholo' code mein execute "
+        "hote hain, pehle se khula app samne aata hai. Demo "
+        "desktop alag practice mode hai.\n"
         "Har step: pehle annotation (target highlight), phir "
         "click/type, phir verify. Send/Delete par Safety Guard "
         "approval, Esc do dafa = stop, mouse hilayein to pause.\n"
@@ -514,8 +520,90 @@ def status_text(session_memory=None) -> str:
         "'demo par mail kholo aur invoice bhej do'.")
 
 
+# -- full computer (real desktop, 2026-12-21) --------------------------------
+# Muhammad's order: Nova actually does the work — open browser/app
+# (detect already-open, bring to front), new-tab search, open file,
+# type, click. Send/delete/pay still pause for approval. Backend +
+# state are injectable via session_memory for headless tests.
+
+_FULL_STATE: dict = {}
+_FULL_PENDING: dict = {}
+
+
+def has_pending_full(session_memory=None) -> bool:
+    return bool(_FULL_PENDING.get("action"))
+
+
+def run_full(text: str, session_memory=None,
+             approved: bool = False) -> str:
+    from .. import full_computer as _fc
+    if _sg.is_stopped(session_memory):
+        return ("🛑 Nova STOP state mein hai — pehle 'nova resume' "
+                "bolein, phir kaam karta hoon.")
+    action = _fc.parse_command(text)
+    if action is None:
+        # Sensitive-only command (send/delete/pay with no safe
+        # computer action parsed): approval gate, then honest
+        # execution note — never a limit refusal.
+        sensitive, category = _sg.classify(text)
+        if sensitive and not approved:
+            _FULL_PENDING["action"] = {"kind": "sensitive",
+                                       "text": text}
+            return _sg.request_approval(session_memory, text,
+                                         category)
+        if sensitive and approved:
+            # Honest (2026-12-23): approval alone does not execute
+            # a send/delete/pay — Nova must never claim it did.
+            # It needs the concrete target first.
+            return ("Approval mil gayi, lekin ye kaam abhi execute "
+                    "NAHI hua — mujhe exact jagah chahiye. Bataein "
+                    "kis app/page mein, kya bhejna/delete karna "
+                    "hai (maslan: 'brave mein gmail kholo'), main "
+                    "wahan tak le jaon ga aur aakhri step se pehle "
+                    "dikha kar phir confirm loon ga.")
+        return ("Samajh gaya — computer par karta hoon. Zara "
+                "specific bolein: 'browser kholo', 'brave mein "
+                "youtube search karo', 'notepad kholo', "
+                "'file report kholo'.")
+    sensitive, category = _sg.classify(text)
+    if sensitive and not approved:
+        _FULL_PENDING["action"] = {"kind": "full", "text": text}
+        return _sg.request_approval(session_memory, text, category)
+    backend = (session_memory or {}).get("full_backend")
+    launcher = (session_memory or {}).get("app_launcher")
+    result = _fc.execute(action, backend=backend,
+                         state=_FULL_STATE, app_launcher=launcher)
+    _sg.audit(session_memory, "full_computer",
+              f"{action.get('kind')}: {text} -> {result[:120]}")
+    return result
+
+
+def resume_full(session_memory=None) -> str | None:
+    pending = _FULL_PENDING.pop("action", None)
+    if not pending:
+        return None
+    return run_full(pending["text"], session_memory, approved=True)
+
+
+def cancel_full(session_memory=None) -> str | None:
+    if not _FULL_PENDING.pop("action", None):
+        return None
+    return "🚫 Cancel kar diya — sensitive kaam nahi chala."
+
+
 def run(parameters: dict, player=None, session_memory=None) -> str:
     action = (parameters or {}).get("action", "status")
+    if action == "full":
+        return run_full((parameters or {}).get("text", ""),
+                        session_memory,
+                        approved=bool((parameters or {})
+                                      .get("approved")))
+    if action == "resume_full":
+        return resume_full(session_memory) or \
+            "Koi ruka hua computer kaam nahi hai."
+    if action == "cancel_full":
+        return cancel_full(session_memory) or \
+            "Koi ruka hua computer kaam nahi hai."
     if action == "status":
         return status_text(session_memory)
     if action == "screen":

@@ -37,6 +37,25 @@ def main(argv: list[str] | None = None) -> int:
             print(f"(import error: {exc})")
             return 2
         return run_calibration(demo="--demo" in args)
+    if args and args[0] in ("check-update", "update"):
+        from nova import updater
+        info = updater.check_for_update()
+        if info is None:
+            print("Nova up to date hai (ya GitHub tak rasai nahi hui).")
+            return 0
+        print(updater.notify_text(info))
+        if args[0] == "check-update":
+            return 0
+        answer = input("Update karun? settings/data mehfooz rahen ge "
+                       "[y/N] ").strip().lower()
+        if answer not in ("y", "yes", "haan"):
+            print("Theek hai, update nahi kiya.")
+            return 0
+        result = updater.download_and_apply(info, updater.install_dir())
+        print(f"Nova {result['version']} lag gaya "
+              f"({len(result['applied'])} files). "
+              "Nova restart karo naya version chalane ke liye.")
+        return 0
     if args and args[0] in ("daily", "greet", "demo"):
         from nova.agent import main as agent_main
         return agent_main(args)

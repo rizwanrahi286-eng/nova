@@ -67,9 +67,11 @@ def _part_of_day(now: datetime) -> tuple[str, str]:
 def _ranked_facts(session_memory, query: str = "") -> list[dict]:
     """Learned facts, query-relevant first, then most recent; capped.
     Secrets can never be here — Smart Memory refuses them at learn."""
-    from . import smart_memory
+    from . import memory_profile, smart_memory
+    muted = memory_profile.muted_ids(session_memory)
     rows = [r for r in smart_memory._load(session_memory)
-            if r.get("fact") and r.get("category") != "secret"]
+            if r.get("fact") and r.get("category") != "secret"
+            and r.get("id") not in muted]  # muted = zikr mat karo
     words = [w for w in (query or "").lower().split() if len(w) > 2]
 
     def score(row):

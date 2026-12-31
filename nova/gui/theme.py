@@ -77,29 +77,48 @@ def load_fonts(app) -> list[str]:
             fid = QFontDatabase.addApplicationFont(str(font_file))
             if fid >= 0:
                 loaded.extend(QFontDatabase.applicationFontFamilies(fid))
+    # Professional custom font WHOLE Nova (2026-12-23): the app-wide
+    # default is bundled Inter, so every widget that does not set a
+    # font explicitly (checkboxes, combos, menus, tooltips, message
+    # boxes, settings rows) still renders in Inter — never the OS
+    # default (Segoe UI / DejaVu) leaking through in places.
+    try:
+        app.setFont(display_font(13, 400))
+    except Exception:
+        pass
     return loaded
 
 
 def display_font(size: int = 14, weight: int = 600):
-    """UI/display font: Inter."""
+    """UI/display font: bundled Inter with a clean fallback chain.
+
+    Weight is set both as the Qt weight enum value and via the
+    variable-font style name, so the real per-weight Inter files
+    (400/500/600/700) are selected on Windows and Linux alike."""
     from PyQt6.QtGui import QFont
-    return QFont("Inter", size, weight)
+    font = QFont()
+    font.setFamilies(["Inter", "Segoe UI", "Helvetica Neue", "Arial"])
+    font.setPointSize(size)
+    font.setWeight(QFont.Weight(weight))
+    return font
 
 
 def mono_font(size: int = 12):
-    """Code/technical font: ui-monospace (JetBrains Mono)."""
+    """Code/technical font: bundled JetBrains Mono + fallbacks."""
     from PyQt6.QtGui import QFont
-    return QFont("JetBrains Mono", size)
+    font = QFont()
+    font.setFamilies(["JetBrains Mono", "Cascadia Mono", "Consolas",
+                      "DejaVu Sans Mono"])
+    font.setPointSize(size)
+    return font
 
 
 def auth_display_font(size: int = 14, weight: int = 700):
     """Auth screens: Inter (2026-12-06 — Sora / Space Grotesk are
     no longer used anywhere in the front)."""
-    from PyQt6.QtGui import QFont
-    return QFont("Inter", size, weight)
+    return display_font(size, weight)
 
 
 def auth_body_font(size: int = 14, weight: int = 400):
     """Auth screens: Inter body."""
-    from PyQt6.QtGui import QFont
-    return QFont("Inter", size, weight)
+    return display_font(size, weight)

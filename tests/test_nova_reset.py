@@ -174,14 +174,14 @@ class TestAuthHintVisible(unittest.TestCase):
 
 
 class TestFeaturesIntactAfterReset(unittest.TestCase):
-    def test_29_tools_plus_17_plugins(self):
+    def test_29_tools_plus_23_plugins(self):
         from nova.agent import Agent
         from nova.paths import NovaPaths
         tmp = tempfile.mkdtemp(prefix="nova-reset-")
         agent = Agent(paths=NovaPaths(Path(tmp)))
         total = len(agent.tools.names())
         self.assertEqual(total, 29)
-        self.assertEqual(len(agent.plugins.names()), 19)
+        self.assertEqual(len(agent.plugins.names()), 33)
 
 
 if __name__ == "__main__":

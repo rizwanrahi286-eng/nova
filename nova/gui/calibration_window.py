@@ -30,13 +30,14 @@ from PyQt6.QtWidgets import (QApplication, QFrame, QGraphicsOpacityEffect,
                              QWidget)
 
 from .. import calibration as cal
-from .theme import BG, GREY_TEXT, PANEL, PANEL_2, PANEL_BORDER, STONIC_CYAN, WHITE, load_fonts
+from .theme import (BG, GREY_TEXT, PANEL, PANEL_2, PANEL_BORDER,
+                    STONIC_CYAN, WHITE, display_font, load_fonts)
 
 STEP_KEYS = ["welcome", "scan", "report", "name", "voice", "reveal"]
 
 
 def _font(size=14, weight=400):
-    return QFont("Inter", size, weight)
+    return display_font(size, weight)
 
 
 def _label(text, size=14, weight=400, color=WHITE, wrap=True):

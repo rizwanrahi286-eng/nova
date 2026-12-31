@@ -61,6 +61,9 @@ LIVE_WS_PATH = ("/ws/google.ai.generativelanguage.v1beta."
 
 # Model names — SINGLE place: change here, everything follows.
 DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
+# Trace View fallback (Day 22): pehla model jawab na de to ye
+# dusra model khud sambhalta hai, trace mein saaf dikhta hai.
+FALLBACK_TEXT_MODEL = "gemini-2.5-flash"
 DEFAULT_LIVE_MODEL = "gemini-3.1-flash-live-preview"
 
 AUDIO_INPUT_SAMPLE_RATE = 16000   # mic -> Live

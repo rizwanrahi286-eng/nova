@@ -31,13 +31,16 @@ from pathlib import Path
 from PyQt6.QtCore import Qt, QPropertyAnimation, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QLabel,
-                             QLineEdit, QPushButton, QScrollArea, QTextEdit,
+                             QSizePolicy,
+                             QLineEdit, QPushButton, QScrollArea,
+                             QStackedWidget, QTextEdit,
                              QVBoxLayout, QHBoxLayout, QWidget)
 from PyQt6.sip import delete as _sip_delete
 
 from ..auth import AccountStore
 from ..keystore import Keystore
 from ..voice import (DEFAULT_LIVE_VOICE, LIVE_VOICES, describe_voice)
+from .icons import icon
 from .theme import (BG, GREY_DIM, GREY_TEXT, PANEL, PANEL_2, PANEL_BORDER,
                     STONIC_CYAN, WHITE, display_font, mono_font)
 
@@ -59,7 +62,10 @@ _CARD_STYLE = f"""
     QLabel {{ color: {PAPER}; background: transparent; }}
     QLineEdit, QComboBox {{ background: {NAVY_2}; color: {PAPER};
         border: 1px solid {LINE}; border-radius: 10px; padding: 8px; }}
-    QCheckBox {{ color: {PAPER}; background: transparent; }}
+    QCheckBox {{ color: {PAPER}; background: transparent;
+        font-family: Inter; }}
+    QComboBox::drop-down {{ border: none; width: 24px; }}
+    QLineEdit:focus, QComboBox:focus {{ border: 1px solid {CYAN}; }}
     QPushButton {{ background: {NAVY_2}; color: {CYAN};
         border: 1px solid {CYAN}; border-radius: 999px;
         padding: 8px 16px; }}
@@ -73,7 +79,9 @@ def _title_label(text: str) -> QLabel:
 
 
 def _close_button(dialog: QDialog) -> QPushButton:
-    btn = QPushButton("✕")
+    btn = QPushButton()
+    btn.setIcon(icon("close", PAPER, 15))
+    btn.setToolTip("Close")
     btn.setFixedSize(28, 28)
     btn.setStyleSheet(f"background: transparent; color: {PAPER}; "
                       f"border: 1px solid {MUTED}; border-radius: 14px;")
@@ -90,7 +98,7 @@ class OverlayDialog(QDialog):
     colours from _CARD_STYLE's scoped rules, never from a cascading
     unqualified background/border rule."""
 
-    def __init__(self, parent, title: str):
+    def __init__(self, parent, title: str, scroll: bool = True):
         super().__init__(parent)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint
                             | Qt.WindowType.Dialog)
@@ -110,6 +118,12 @@ class OverlayDialog(QDialog):
         # and their text painted over each other (screenshot showed
         # headings overlapping checkboxes and the bottom key row cut).
         # The scroll area absorbs the overflow instead.
+        if not scroll:
+            # Page manages its own scrolling (Settings/Profile):
+            # no double scrollbar around the whole dialog.
+            self.body = QVBoxLayout()
+            layout.addLayout(self.body, 1)
+            return
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(
@@ -377,89 +391,669 @@ class ReportOverlay(OverlayDialog):
         self.body.addStretch()
 
 
+def _profile_data(agent) -> dict:
+    """Merged profile: account.json first, config profile fallback."""
+    data: dict = {}
+    try:
+        data = AccountStore(agent.paths.base / "account.json").profile()
+    except Exception:
+        data = {}
+    cfg_profile = agent.config.get("profile") or {}
+    for key in ("first_name", "last_name", "country", "about",
+                "language", "timezone"):
+        if not str(data.get(key) or "").strip():
+            data[key] = cfg_profile.get(key, "")
+    data.setdefault("email", "")
+    return data
+
+
+def _full_name(data: dict) -> str:
+    return " ".join(p for p in (
+        str(data.get("first_name") or "").strip(),
+        str(data.get("last_name") or "").strip()) if p)
+
+
+def _avatar_label(data: dict, size: int = 72) -> QLabel:
+    name = _full_name(data)
+    initial = (name[:1] or str(data.get("email") or "N")[:1]).upper()
+    lab = QLabel(initial)
+    lab.setFixedSize(size, size)
+    lab.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    lab.setFont(display_font(max(14, size // 3), 700))
+    lab.setStyleSheet(
+        f"color: {WHITE}; background: qlineargradient(x1:0, y1:0, "
+        f"x2:1, y2:1, stop:0 #2563EB, stop:0.55 #0891B2, "
+        f"stop:1 #F59E0B); border: 2px solid #2A3A4A; "
+        f"border-radius: {size // 2}px;")
+    return lab
+
+
+class ProfileOverlay(OverlayDialog):
+    """Profile detail — opened by clicking the avatar (the 'M').
+
+    Shows the real account profile (name, email, country, about,
+    language, timezone, member-since, account type) and jumps to
+    Settings -> Profile for editing. Nothing is invented: empty
+    fields say so plainly."""
+
+    edit_requested = pyqtSignal()
+
+    def __init__(self, parent, agent):
+        super().__init__(parent, "PROFILE", scroll=False)
+        self.agent = agent
+        self.setFixedSize(580, 690)
+        data = _profile_data(agent)
+        self.profile_data = data
+        self.body.setSpacing(10)
+        head = QHBoxLayout()
+        head.setSpacing(16)
+        head.addWidget(_avatar_label(data, 76))
+        who = QVBoxLayout()
+        who.setSpacing(2)
+        name = QLabel(_full_name(data) or "Nova user")
+        name.setFont(display_font(20, 700))
+        name.setStyleSheet(f"color: {WHITE};")
+        name.setWordWrap(True)
+        who.addWidget(name)
+        email = QLabel(str(data.get("email") or
+                           "Email not set — sign up first"))
+        email.setFont(display_font(12, 400))
+        email.setStyleSheet(f"color: {GREY_TEXT};")
+        email.setWordWrap(True)
+        who.addWidget(email)
+        badge = QLabel("●  Local account — data stays on this PC"
+                       if "supabase" not in str(data.get("cloud", ""))
+                       else "●  Cloud account (Supabase) + local mirror")
+        badge.setFont(display_font(11, 600))
+        badge.setStyleSheet(f"color: {CYAN};")
+        who.addWidget(badge)
+        head.addLayout(who, 1)
+        self.body.addLayout(head)
+        created = str(data.get("created") or "")[:10]
+        rows = [
+            ("profile", "Full name", _full_name(data) or "Not set"),
+            ("email", "Email (login ID)",
+             str(data.get("email") or "Not set")),
+            ("globe", "Country", str(data.get("country") or "Not set")),
+            ("language", "Language",
+             str(data.get("language") or "auto")),
+            ("history", "Timezone",
+             str(data.get("timezone") or "Auto-detected")),
+            ("check", "Member since", created or "Not recorded"),
+            ("feedback", "About", str(data.get("about") or "Not set")),
+        ]
+        for icon_name, label, value in rows:
+            card = QFrame()
+            card.setObjectName("profile_row")
+            card.setStyleSheet(
+                f"QFrame#profile_row {{ background: {PANEL_2}; "
+                f"border: 1px solid {LINE}; border-radius: 12px; }}")
+            row = QHBoxLayout(card)
+            row.setContentsMargins(14, 8, 14, 8)
+            row.setSpacing(12)
+            ic = QLabel()
+            ic.setPixmap(icon(icon_name, CYAN, 20).pixmap(20, 20))
+            row.addWidget(ic)
+            texts = QVBoxLayout()
+            texts.setSpacing(1)
+            lab = QLabel(label.upper())
+            lab.setFont(display_font(10, 700))
+            lab.setStyleSheet(f"color: {GREY_DIM}; letter-spacing: 1px;")
+            texts.addWidget(lab)
+            val = QLabel(value)
+            val.setFont(display_font(13, 500))
+            val.setStyleSheet(f"color: {WHITE};")
+            val.setWordWrap(True)
+            val.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse)
+            texts.addWidget(val)
+            row.addLayout(texts, 1)
+            self.body.addWidget(card)
+        edit = QPushButton("Edit profile")
+        edit.setIcon(icon("edit", "#050508", 16))
+        edit.setFont(display_font(13, 700))
+        edit.setCursor(Qt.CursorShape.PointingHandCursor)
+        edit.setStyleSheet(
+            f"background: {CYAN}; color: #050508; border: none; "
+            f"border-radius: 999px; padding: 11px 18px;")
+        edit.clicked.connect(self._on_edit)
+        self.edit_btn = edit
+        self.body.addWidget(edit)
+        note = QLabel(
+            "Email aapki login ID hai — profile edit mein email change "
+            "nahi hota, taake log-in aur password reset kabhi na "
+            "tootein. Baaki sab Settings → Profile se badal sakte hain.")
+        note.setWordWrap(True)
+        note.setFont(display_font(11, 400))
+        note.setStyleSheet(f"color: {MUTED};")
+        self.body.addWidget(note)
+        self.body.addStretch()
+
+    def _on_edit(self) -> None:
+        self.edit_requested.emit()
+        self.accept()
+
+
 class SettingsOverlay(OverlayDialog):
-    """Real settings toggles, wired to Config. Changing one saves it."""
+    """High-level Settings (2026-12-23 redesign).
+
+    Two-pane professional layout: left category nav with line icons
+    + settings search, right scrollable page of cards (title +
+    plain description + control). Profile editing lives here
+    (Settings -> Profile) and writes through AccountStore +
+    config; every toggle is wired to Config exactly as before —
+    changing one saves it immediately."""
 
     changed = pyqtSignal()
 
-    def __init__(self, parent, agent):
-        super().__init__(parent, "SETTING")
+    _PAGES = (
+        ("profile", "Profile", "profile"),
+        ("voice", "Voice", "voice"),
+        ("language", "Language & Wake", "language"),
+        ("awareness", "Awareness & Camera", "awareness"),
+        ("appearance", "Appearance", "appearance"),
+        ("privacy", "Privacy", "privacy"),
+        ("notifications", "Notifications", "notifications"),
+        ("engine", "Engine & Keys", "engine"),
+        ("email", "Email Server", "email"),
+        ("startup", "Startup", "startup"),
+    )
+
+    def __init__(self, parent, agent, page: str = "profile"):
+        super().__init__(parent, "SETTINGS", scroll=False)
         self.agent = agent
         cfg = agent.config
         self._toggles: list[tuple[QCheckBox, tuple, bool]] = []
-        groups = [
-            ("VOICE", [
-                ("Voice replies", ("voice", "voice_replies")),
-                ("Voice enabled", ("voice", "enabled")),
-            ]),
-            ("LANGUAGE", [
-                ("Auto-detect language", None),  # handled by the picker below
-            ]),
-            ("WAKE WORD", [
-                ("Wake word ('Hey Nova')", ("wake_word", "enabled")),
-            ]),
-            ("AWARENESS & CAMERA", [
-                ("Awareness (top bar)", ("awareness", "enabled")),
-                ("Camera", ("camera", "enabled")),
-            ]),
-            ("APPEARANCE", [
-                ("Animations", ("appearance", "animations")),
-            ]),
-            ("PRIVACY", [
-                ("Memory on-device", ("privacy", "memory_on_device")),
-                ("Save voice recordings", ("privacy", "save_voice_recordings")),
-                ("Analytics", ("privacy", "analytics")),
-                ("Crash reports", ("privacy", "crash_reports")),
-            ]),
-            ("NOTIFICATIONS", [
-                ("Daily brief", ("notifications", "daily_brief")),
-                ("Task reminders", ("notifications", "task_reminders")),
-                ("Headline alerts", ("notifications", "headline_alerts")),
-            ]),
-            ("STARTUP & KEYS", [
-                ("Launch on boot", ("startup", "launch_on_boot")),
-            ]),
-        ]
-        for group, items in groups:
-            head = QLabel(group)
-            head.setFont(display_font(12, 700))
-            head.setStyleSheet(f"color: {CYAN};")
-            self.body.addWidget(head)
-            for label, keys in items:
-                if keys is None:
-                    row = QHBoxLayout()
-                    row.addWidget(QLabel("Language:"))
-                    picker = QComboBox()
-                    picker.addItems(["auto", "en", "roman_urdu", "sindhi"])
-                    current = cfg.get("profile", "language", default="auto")
-                    picker.setCurrentText(str(current))
-                    picker.currentTextChanged.connect(
-                        lambda v: (cfg.set("profile", "language", value=v),
-                                   self.changed.emit()))
-                    row.addWidget(picker)
-                    row.addStretch()
-                    self.body.addLayout(row)
-                    continue
-                box = QCheckBox(label)
-                box.setChecked(bool(cfg.get(*keys, default=False)))
-                box.setStyleSheet(f"color: {PAPER};")
-                box.stateChanged.connect(
-                    lambda _s, k=keys, b=box: (
-                        cfg.set(*k, value=b.isChecked()),
-                        self.changed.emit()))
-                self.body.addWidget(box)
-        # ── Spoken voice (original voice, reset 2026-12-06) ───────
-        # Piper fasih (male) / aegis (female) for Roman Urdu + Kokoro
-        # af_heart for English, speed 1.0x. Shows what is actually
-        # installed so a missing voice is visible instead of silently
-        # text-only. Voice is open to anyone — no verification.
+        self._search_rows: list[tuple[str, str]] = []  # (text, page)
+        # Responsive dialog size: roomy on desktop, never wider
+        # than the parent window.
+        pw = parent.width() if parent is not None else 1280
+        ph = parent.height() if parent is not None else 800
+        self.setFixedSize(max(720, min(960, pw - 48)),
+                          max(540, min(680, ph - 48)))
+        self.body.setContentsMargins(0, 4, 0, 0)
+        self.body.setSpacing(0)
+        shell = QHBoxLayout()
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(16)
+        # ── left nav ──────────────────────────────────────────────
+        nav = QFrame()
+        nav.setObjectName("settings_nav")
+        nav.setFixedWidth(228)
+        nav.setStyleSheet(
+            f"QFrame#settings_nav {{ background: {PANEL_2}; "
+            f"border: 1px solid {LINE}; border-radius: 16px; }}")
+        nav_lay = QVBoxLayout(nav)
+        nav_lay.setContentsMargins(12, 14, 12, 14)
+        nav_lay.setSpacing(4)
+        data = _profile_data(agent)
+        mini = QHBoxLayout()
+        mini.setSpacing(10)
+        self._nav_avatar = _avatar_label(data, 40)
+        mini.addWidget(self._nav_avatar)
+        who = QVBoxLayout()
+        who.setSpacing(0)
+        self._nav_name = QLabel(_full_name(data) or "Nova user")
+        self._nav_name.setFont(display_font(12, 700))
+        self._nav_name.setWordWrap(False)
+        self._nav_name.setStyleSheet(f"color: {WHITE};")
+        who.addWidget(self._nav_name)
+        _em = str(data.get("email") or "Local account")
+        if len(_em) > 26:
+            _em = _em[:14] + "…" + _em[-11:]
+        self._nav_email = QLabel(_em)
+        self._nav_email.setFont(display_font(10, 400))
+        self._nav_email.setStyleSheet(f"color: {GREY_TEXT};")
+        self._nav_email.setWordWrap(True)
+        self._nav_email.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                      QSizePolicy.Policy.Minimum)
+        self._nav_name.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                     QSizePolicy.Policy.Minimum)
+        who.addWidget(self._nav_email)
+        mini.addLayout(who, 1)
+        nav_lay.addLayout(mini)
+        nav_lay.addSpacing(10)
+        self._search = QLineEdit()
+        self._search.setPlaceholderText("Search settings…")
+        self._search.setFont(display_font(12, 400))
+        self._search.setClearButtonEnabled(True)
+        self._search.setStyleSheet(
+            f"background: {NAVY}; color: {WHITE}; "
+            f"border: 1px solid {LINE}; border-radius: 10px; "
+            f"padding: 8px 10px;")
+        self._search.textChanged.connect(self._on_search)
+        nav_lay.addWidget(self._search)
+        self._search_results = QVBoxLayout()
+        self._search_results.setSpacing(2)
+        nav_lay.addLayout(self._search_results)
+        nav_lay.addSpacing(6)
+        self._nav_btns: dict[str, QPushButton] = {}
+        _nav_short = {"language": "Language & Wake",
+                      "awareness": "Awareness"}
+        for key, label, icon_name in self._PAGES:
+            btn = QPushButton(
+                _nav_short.get(key, label).replace("&", "&&"))
+            btn.setIcon(icon(icon_name, GREY_TEXT, 17))
+            btn.setFont(display_font(12, 600))
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setCheckable(True)
+            btn.clicked.connect(
+                lambda _c=False, k=key: self.show_page(k))
+            nav_lay.addWidget(btn)
+            self._nav_btns[key] = btn
+        nav_lay.addStretch()
+        foot = QLabel("Nova is FREE — no plans,\nno payments. Data stays\non this PC.")
+        foot.setFont(display_font(10, 400))
+        foot.setStyleSheet(f"color: {GREY_DIM};")
+        nav_lay.addWidget(foot)
+        shell.addWidget(nav)
+        # ── right pages ───────────────────────────────────────────
+        self._stack = QStackedWidget()
+        self._stack.setStyleSheet("background: transparent;")
+        self._page_lays: dict[str, QVBoxLayout] = {}
+        for key, label, _icon_name in self._PAGES:
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setStyleSheet(
+                "QScrollArea { background: transparent; border: none; }"
+                "QScrollBar:vertical { background: transparent; "
+                "width: 8px; }"
+                "QScrollBar::handle:vertical { background: #3A4A5A; "
+                "border-radius: 4px; min-height: 24px; }"
+                "QScrollBar::handle:vertical:hover { "
+                "background: #22D3EE; }")
+            content = QWidget()
+            content.setStyleSheet("background: transparent;")
+            content.setMinimumWidth(0)
+            content.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                  QSizePolicy.Policy.Preferred)
+            lay = QVBoxLayout(content)
+            lay.setContentsMargins(2, 2, 10, 12)
+            lay.setSpacing(10)
+            head = QLabel(label)
+            head.setFont(display_font(17, 700))
+            head.setStyleSheet(f"color: {WHITE};")
+            lay.addWidget(head)
+            scroll.setWidget(content)
+            scroll.viewport().setStyleSheet(
+                "background: transparent;")
+            self._page_lays[key] = lay
+            self._stack.addWidget(scroll)
+        shell.addWidget(self._stack, 1)
+        self.body.addLayout(shell, 1)
+
+        self._build_profile_page(cfg)
+        self._build_voice_page(cfg)
+        self._build_language_page(cfg)
+        self._build_toggle_page(cfg, "awareness", [
+            ("Awareness (top bar)", ("awareness", "enabled"),
+             "Nova local work context (messages + active window "
+             "title) dekh kar madad suggest karta hai. OFF = privacy, "
+             "context clear, kuch record nahi."),
+            ("Camera", ("camera", "enabled"),
+             "Camera alag switch hai, default OFF. ON kiye baghair "
+             "Nova camera kabhi istemal nahi karta."),
+        ])
+        self._build_toggle_page(cfg, "appearance", [
+            ("Animations", ("appearance", "animations"),
+             "Wave Flow, globe aur figure ki smooth animation. OFF "
+             "par calm static frame (reduced motion)."),
+        ], extra=self._appearance_extra)
+        self._build_toggle_page(cfg, "privacy", [
+            ("Memory on-device", ("privacy", "memory_on_device"),
+             "Yaadein sirf is PC par rehti hain, upload nahi hotin."),
+            ("Save voice recordings",
+             ("privacy", "save_voice_recordings"),
+             "Voice recordings save karna — default OFF."),
+            ("Analytics", ("privacy", "analytics"),
+             "Usage analytics bhejna — default OFF."),
+            ("Crash reports", ("privacy", "crash_reports"),
+             "Crash report bhejna — default OFF."),
+        ])
+        self._build_toggle_page(cfg, "notifications", [
+            ("Daily brief", ("notifications", "daily_brief"),
+             "Subah ka daily brief (08:00) aur shaam summary."),
+            ("Task reminders", ("notifications", "task_reminders"),
+             "Tasks aur reminders ki alerts."),
+            ("Headline alerts", ("notifications", "headline_alerts"),
+             "Your World headlines ki alerts."),
+        ])
+        self._build_engine_page(cfg)
+        self._build_email_page(cfg)
+        self._build_toggle_page(cfg, "startup", [
+            ("Launch on boot", ("startup", "launch_on_boot"),
+             "Windows start par Nova khud khule."),
+        ], extra=self._startup_extra)
+        for lay in self._page_lays.values():
+            lay.addStretch()
+        self.show_page(page if page in self._page_lays else "profile")
+
+    # -- page helpers ------------------------------------------------------
+    def show_page(self, key: str) -> None:
+        keys = [k for k, _l, _i in self._PAGES]
+        if key not in keys:
+            key = "profile"
+        self._stack.setCurrentIndex(keys.index(key))
+        self.current_page = key
+        for k, btn in self._nav_btns.items():
+            active = k == key
+            btn.setChecked(active)
+            btn.setIcon(icon(dict((kk, ii) for kk, _l, ii
+                                  in self._PAGES)[k],
+                             CYAN if active else GREY_TEXT, 17))
+            btn.setStyleSheet(
+                f"QPushButton {{ color: {WHITE if active else GREY_TEXT}; "
+                f"background: {'#12303A' if active else 'transparent'}; "
+                f"border: 1px solid {CYAN if active else 'transparent'}; "
+                f"border-radius: 10px; padding: 8px 10px; "
+                f"text-align: left; }}"
+                f"QPushButton:hover {{ background: #16222E; "
+                f"color: {WHITE}; }}")
+
+    def _on_search(self, text: str) -> None:
+        while self._search_results.count():
+            item = self._search_results.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        q = text.strip().lower()
+        if len(q) < 2:
+            return
+        shown = 0
+        for row_text, page in self._search_rows:
+            if q in row_text.lower() and shown < 6:
+                btn = QPushButton(row_text)
+                btn.setFont(display_font(11, 500))
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.setStyleSheet(
+                    f"QPushButton {{ color: {CYAN}; background: "
+                    f"transparent; border: none; padding: 4px 6px; "
+                    f"text-align: left; }}")
+                btn.clicked.connect(
+                    lambda _c=False, p=page: self.show_page(p))
+                self._search_results.addWidget(btn)
+                shown += 1
+        if not shown:
+            lab = QLabel("No setting matches.")
+            lab.setFont(display_font(11, 400))
+            lab.setStyleSheet(f"color: {GREY_DIM};")
+            self._search_results.addWidget(lab)
+
+    def _card(self, page: str, title: str,
+              desc: str = "") -> QVBoxLayout:
+        card = QFrame()
+        card.setObjectName("setting_card")
+        card.setMinimumWidth(0)
+        card.setSizePolicy(QSizePolicy.Policy.Expanding,
+                           QSizePolicy.Policy.Minimum)
+        card.setStyleSheet(
+            f"QFrame#setting_card {{ background: {PANEL_2}; "
+            f"border: 1px solid {LINE}; border-radius: 14px; }}")
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(16, 13, 16, 13)
+        lay.setSpacing(6)
+        if title:
+            lab = QLabel(title)
+            lab.setFont(display_font(13, 700))
+            lab.setStyleSheet(f"color: {WHITE};")
+            lab.setWordWrap(True)
+            lab.setSizePolicy(QSizePolicy.Policy.Ignored,
+                              QSizePolicy.Policy.Minimum)
+            lay.addWidget(lab)
+            self._search_rows.append((title, page))
+        if desc:
+            d = QLabel(desc)
+            d.setFont(display_font(11, 400))
+            d.setStyleSheet(f"color: {GREY_TEXT};")
+            d.setWordWrap(True)
+            d.setSizePolicy(QSizePolicy.Policy.Ignored,
+                            QSizePolicy.Policy.Minimum)
+            lay.addWidget(d)
+        self._page_lays[page].addWidget(card)
+        return lay
+
+    def _toggle_row(self, page: str, label: str, keys: tuple,
+                    desc: str) -> QCheckBox:
+        lay = self._card(page, "", "")
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        lab = QLabel(label)
+        lab.setFont(display_font(13, 600))
+        lab.setStyleSheet(f"color: {WHITE};")
+        lab.setWordWrap(True)
+        lab.setSizePolicy(QSizePolicy.Policy.Ignored,
+                          QSizePolicy.Policy.Minimum)
+        texts.addWidget(lab)
+        if desc:
+            d = QLabel(desc)
+            d.setFont(display_font(11, 400))
+            d.setStyleSheet(f"color: {GREY_TEXT};")
+            d.setWordWrap(True)
+            d.setSizePolicy(QSizePolicy.Policy.Ignored,
+                            QSizePolicy.Policy.Minimum)
+            texts.addWidget(d)
+        row.addLayout(texts, 1)
+        box = QCheckBox(label)
+        # The checkbox text is the accessible/test name; visually the
+        # row label carries it, so hide the duplicate text by making
+        # it transparent and zero-width-ish via stylesheet colour.
+        box.setChecked(bool(self.agent.config.get(*keys, default=False)))
+        box.setCursor(Qt.CursorShape.PointingHandCursor)
+        box.setFixedWidth(46)
+        box.setStyleSheet(
+            f"QCheckBox {{ color: transparent; spacing: 0px; }}"
+            f"QCheckBox::indicator {{ width: 40px; height: 22px; "
+            f"border-radius: 11px; border: 1px solid {LINE}; "
+            f"background: #1A2432; }}"
+            f"QCheckBox::indicator:checked {{ background: {CYAN}; "
+            f"border: 1px solid {CYAN}; }}"
+            f"QCheckBox::indicator:hover {{ border: 1px solid {CYAN}; }}")
+        box.stateChanged.connect(
+            lambda _s, k=keys, b=box: (
+                self.agent.config.set(*k, value=b.isChecked()),
+                self.changed.emit()))
+        row.addWidget(box)
+        lay.addLayout(row)
+        self._search_rows.append((label, page))
+        return box
+
+    def _build_toggle_page(self, cfg, page, items, extra=None):
+        for label, keys, desc in items:
+            self._toggle_row(page, label, keys, desc)
+        if extra is not None:
+            extra(cfg)
+
+    def _field(self, lay, label, value="", placeholder="",
+               password=False):
+        lab = QLabel(label)
+        lab.setFont(display_font(11, 700))
+        lab.setStyleSheet(f"color: {GREY_TEXT}; letter-spacing: 1px;")
+        lay.addWidget(lab)
+        edit = QLineEdit(value)
+        edit.setPlaceholderText(placeholder)
+        edit.setFont(display_font(13, 400))
+        if password:
+            edit.setEchoMode(QLineEdit.EchoMode.Password)
+        edit.setStyleSheet(
+            f"background: {NAVY}; color: {WHITE}; "
+            f"border: 1px solid {LINE}; border-radius: 10px; "
+            f"padding: 9px 11px;")
+        lay.addWidget(edit)
+        return edit
+
+    def _primary_btn(self, text, slot, icon_name=None):
+        btn = QPushButton(text)
+        if icon_name:
+            btn.setIcon(icon(icon_name, "#050508", 16))
+        btn.setFont(display_font(13, 700))
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setStyleSheet(
+            f"QPushButton {{ background: {CYAN}; color: #050508; "
+            f"border: none; border-radius: 999px; padding: 10px 18px; }}"
+            f"QPushButton:hover {{ background: #67E8F9; }}")
+        btn.clicked.connect(slot)
+        return btn
+
+    # -- Profile page --------------------------------------------------------
+    def _build_profile_page(self, cfg) -> None:
+        data = _profile_data(self.agent)
+        lay = self._card(
+            "profile", "Edit profile",
+            "Naam, country aur about yahan se badlein — avatar, "
+            "greeting aur profile detail foran update ho jate hain. "
+            "Email login ID hai, is liye yahan change nahi hota.")
+        top = QHBoxLayout()
+        top.setSpacing(14)
+        self._profile_avatar = _avatar_label(data, 64)
+        top.addWidget(self._profile_avatar)
+        who = QVBoxLayout()
+        self._profile_name_lab = QLabel(_full_name(data) or "Nova user")
+        self._profile_name_lab.setFont(display_font(16, 700))
+        self._profile_name_lab.setStyleSheet(f"color: {WHITE};")
+        who.addWidget(self._profile_name_lab)
+        em = QLabel(str(data.get("email") or "Email not set"))
+        em.setFont(display_font(12, 400))
+        em.setStyleSheet(f"color: {GREY_TEXT};")
+        who.addWidget(em)
+        top.addLayout(who, 1)
+        lay.addLayout(top)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        left = QVBoxLayout()
+        self._prof_first = self._field(
+            left, "FIRST NAME", str(data.get("first_name") or ""))
+        row.addLayout(left, 1)
+        right = QVBoxLayout()
+        self._prof_last = self._field(
+            right, "LAST NAME", str(data.get("last_name") or ""))
+        row.addLayout(right, 1)
+        lay.addLayout(row)
+        row2 = QHBoxLayout()
+        row2.setSpacing(12)
+        left2 = QVBoxLayout()
+        self._prof_country = self._field(
+            left2, "COUNTRY", str(data.get("country") or ""))
+        row2.addLayout(left2, 1)
+        right2 = QVBoxLayout()
+        self._prof_tz = self._field(
+            right2, "TIMEZONE", str(data.get("timezone") or ""),
+            placeholder="Asia/Karachi")
+        row2.addLayout(right2, 1)
+        lay.addLayout(row2)
+        self._prof_about = self._field(
+            lay, "ABOUT", str(data.get("about") or ""),
+            placeholder="Apne baare mein ek line")
+        self.profile_status = QLabel("")
+        self.profile_status.setWordWrap(True)
+        self.profile_status.setFont(display_font(11, 500))
+        self.profile_status.setStyleSheet(f"color: {MUTED};")
+        lay.addWidget(self.profile_status)
+        lay.addWidget(self._primary_btn(
+            "Save profile", self._save_profile, "check"))
+        # Password change card.
+        play = self._card(
+            "profile", "Change password",
+            "Current password lazmi hai. Naya password kam az kam "
+            "8 characters. Password kabhi plain text mein save "
+            "nahi hota (scrypt hash).")
+        self._pw_current = self._field(
+            play, "CURRENT PASSWORD", password=True)
+        self._pw_new = self._field(play, "NEW PASSWORD", password=True)
+        self._pw_confirm = self._field(
+            play, "CONFIRM NEW PASSWORD", password=True)
+        self.password_status = QLabel("")
+        self.password_status.setWordWrap(True)
+        self.password_status.setFont(display_font(11, 500))
+        self.password_status.setStyleSheet(f"color: {MUTED};")
+        play.addWidget(self.password_status)
+        play.addWidget(self._primary_btn(
+            "Change password", self._change_password, "privacy"))
+
+    def _save_profile(self) -> None:
+        cfg = self.agent.config
+        values = {
+            "first_name": self._prof_first.text().strip(),
+            "last_name": self._prof_last.text().strip(),
+            "country": self._prof_country.text().strip(),
+            "about": self._prof_about.text().strip(),
+            "timezone": self._prof_tz.text().strip(),
+        }
+        store = AccountStore(self.agent.paths.base / "account.json")
+        try:
+            if store.exists():
+                store.update_profile(
+                    values["first_name"], values["last_name"],
+                    values["country"], values["about"],
+                    language=str(cfg.get("profile", "language",
+                                         default="auto") or "auto"),
+                    timezone=values["timezone"])
+            else:
+                for k in ("first_name", "last_name", "country", "about"):
+                    if not values[k]:
+                        raise ValueError(
+                            f"{k.replace('_', ' ').title()} is required.")
+        except ValueError as exc:
+            self.profile_status.setText(str(exc))
+            self.profile_status.setStyleSheet("color: #F87171;")
+            return
+        for key, value in values.items():
+            cfg.set("profile", key, value=value)
+        data = _profile_data(self.agent)
+        self._profile_name_lab.setText(_full_name(data) or "Nova user")
+        self._nav_name.setText(_full_name(data) or "Nova user")
+        for old, size in ((self._profile_avatar, 64),
+                          (self._nav_avatar, 40)):
+            fresh = _avatar_label(data, size)
+            old.setText(fresh.text())
+        self.profile_status.setText(
+            "Profile saved — avatar aur greeting update ho gaye.")
+        self.profile_status.setStyleSheet(f"color: {CYAN};")
+        self.changed.emit()
+
+    def _change_password(self) -> None:
+        if self._pw_new.text() != self._pw_confirm.text():
+            self.password_status.setText(
+                "New password aur confirm match nahi karte.")
+            self.password_status.setStyleSheet("color: #F87171;")
+            return
+        store = AccountStore(self.agent.paths.base / "account.json")
+        try:
+            store.change_password(self._pw_current.text(),
+                                  self._pw_new.text())
+        except ValueError as exc:
+            self.password_status.setText(str(exc))
+            self.password_status.setStyleSheet("color: #F87171;")
+            return
+        for edit in (self._pw_current, self._pw_new, self._pw_confirm):
+            edit.clear()
+        self.password_status.setText(
+            "Password change ho gaya — agle log-in par naya "
+            "password lagega.")
+        self.password_status.setStyleSheet(f"color: {CYAN};")
+
+    # -- Voice page ----------------------------------------------------------
+    def _build_voice_page(self, cfg) -> None:
+        self._toggle_row(
+            "voice", "Voice replies", ("voice", "voice_replies"),
+            "Nova jawab bol kar bhi de (text hamesha chat mein).")
+        self._toggle_row(
+            "voice", "Voice enabled", ("voice", "enabled"),
+            "Voice system on/off. OFF par sirf text chat.")
+        lay = self._card(
+            "voice", "Spoken voice",
+            "Piper fasih (male) / aegis (female) Roman Urdu ke liye, "
+            "Kokoro English ke liye, speed 1.0x. Jo asal mein "
+            "installed hai wahi neeche dikhta hai.")
         self.voice_status = QLabel("")
         self.voice_status.setWordWrap(True)
+        self.voice_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
         self.voice_status.setFont(mono_font(11))
         self.voice_status.setStyleSheet(f"color: {MUTED};")
-        self.body.addWidget(self.voice_status)
-        # Male / female pick (Piper + Live voice). Default FEMALE
-        # (2026-12-07) — Nova sounds like Stonic's woman.
+        lay.addWidget(self.voice_status)
         for label, items, key, default in (
                 ("Voice gender (Piper):",
                  ["male", "female"], ("voice", "gender"), "female"),
@@ -467,174 +1061,228 @@ class SettingsOverlay(OverlayDialog):
                  sorted(LIVE_VOICES), ("voice", "live_voice"),
                  DEFAULT_LIVE_VOICE)):
             row = QHBoxLayout()
-            row.addWidget(QLabel(label))
+            lab = QLabel(label)
+            lab.setFont(display_font(12, 600))
+            lab.setStyleSheet(f"color: {WHITE};")
+            row.addWidget(lab)
             pick = QComboBox()
             pick.addItems(items)
-            pick.setCurrentText(str(cfg.get(*key, default=default) or default))
+            pick.setFont(display_font(12, 500))
+            pick.setCurrentText(
+                str(cfg.get(*key, default=default) or default))
             pick.currentTextChanged.connect(
                 lambda v, k=key: (cfg.set(*k, value=v),
                                   self._refresh_voice_status(),
                                   self.changed.emit()))
             row.addWidget(pick, 1)
-            self.body.addLayout(row)
+            lay.addLayout(row)
             if key == ("voice", "gender"):
                 self._gender_pick = pick
             else:
                 self._live_voice_pick = pick
         lang_note = QLabel(
-            "Languages: English, Roman Urdu, Urdu, Sindhi — auto-detected "
-            "per message. Spoken: English (Kokoro af_heart), Roman Urdu / "
-            "Urdu (Piper aegis female by default / fasih male). Hindi "
-            "(Devanagari) voice is not wired into Nova's TTS yet — Kokoro "
-            "Hindi voices exist in the video tools only.")
+            "Languages: English, Roman Urdu, Urdu, Sindhi — "
+            "auto-detected per message. Spoken: English (Kokoro "
+            "af_heart), Roman Urdu / Urdu (Piper aegis female by "
+            "default / fasih male). Hindi (Devanagari) voice is not "
+            "wired into Nova's TTS yet.")
         lang_note.setWordWrap(True)
-        lang_note.setStyleSheet(f"color: {MUTED}; font-size: 11px;")
-        self.body.addWidget(lang_note)
-        # Push-to-talk key + hands-free (Stonic parity).
-        ptt_row = QHBoxLayout()
-        ptt_row.addWidget(QLabel("Push-to-talk key:"))
+        lang_note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
+        lang_note.setFont(display_font(11, 400))
+        lang_note.setStyleSheet(f"color: {MUTED};")
+        lay.addWidget(lang_note)
+        play = self._card(
+            "voice", "Push-to-talk & hands-free",
+            "PTT pill hold karein to mic khulta hai, chhorein to "
+            "band. Key sirf Nova window focused ho to kaam karti "
+            "hai (global hotkey nahi). Hands-free mein mic session "
+            "khula rehta hai aur launch par voice auto-start hoti hai.")
+        row = QHBoxLayout()
+        lab = QLabel("Push-to-talk key:")
+        lab.setFont(display_font(12, 600))
+        lab.setStyleSheet(f"color: {WHITE};")
+        row.addWidget(lab)
         self._ptt_pick = QComboBox()
         self._ptt_pick.addItems(["`", "Ctrl+Space", "Ctrl+`", "Insert"])
         _ptt_key = str(cfg.get("voice", "ptt_key", default="`") or "`")
         if _ptt_key not in ["`", "Ctrl+Space", "Ctrl+`", "Insert"]:
-            _ptt_key = "`"  # config default, if an old value is unknown
+            _ptt_key = "`"
         self._ptt_pick.setCurrentText(_ptt_key)
+        self._ptt_pick.setFont(display_font(12, 500))
         self._ptt_pick.currentTextChanged.connect(
             lambda v: (cfg.set("voice", "ptt_key", value=v),
                        self.changed.emit()))
-        ptt_row.addWidget(self._ptt_pick, 1)
-        self.body.addLayout(ptt_row)
-        ptt_note = QLabel(
-            "Push-to-talk: hold the PTT pill on the main front to "
-            "talk, release to gate the mic off. The key toggles "
-            "push-to-talk (press once to talk, again to release) "
-            "while the Nova window is focused — it is not a global "
-            "hotkey. Hands-free below keeps the mic session open "
-            "for normal conversation instead, and auto-starts voice "
-            "on launch when a Gemini key is present. The same "
-            "Hands-free toggle is on the main front, above the "
-            "input.")
-        ptt_note.setWordWrap(True)
-        ptt_note.setStyleSheet(f"color: {MUTED}; font-size: 11px;")
-        self.body.addWidget(ptt_note)
+        row.addWidget(self._ptt_pick, 1)
+        play.addLayout(row)
         self._hands_free = QCheckBox(
             "Hands-free — always listening (default: voice "
             "auto-starts and Nova greets you on launch)")
         self._hands_free.setChecked(
             bool(cfg.get("voice", "hands_free", default=True)))
-        self._hands_free.setStyleSheet(f"color: {PAPER};")
+        self._hands_free.setFont(display_font(12, 500))
+        self._hands_free.setStyleSheet(f"color: {WHITE};")
         self._hands_free.stateChanged.connect(
             lambda _s: (cfg.set("voice", "hands_free",
                                 value=self._hands_free.isChecked()),
                         self.changed.emit()))
-        self.body.addWidget(self._hands_free)
-        # Wake phrase (stored; always-on wake detection is NOT built
-        # — see the honest gap in VERIFICATION.md).
-        wake_row = QHBoxLayout()
-        wake_row.addWidget(QLabel("Wake phrase:"))
+        play.addWidget(self._hands_free)
+        self._refresh_voice_status()
+
+    # -- Language & wake page --------------------------------------------------
+    def _build_language_page(self, cfg) -> None:
+        lay = self._card(
+            "language", "Language",
+            "Auto par Nova har message ki language khud pehchanta "
+            "hai — English, Roman Urdu ya Sindhi — aur usi mein "
+            "jawab deta hai.")
+        row = QHBoxLayout()
+        lab = QLabel("Language:")
+        lab.setFont(display_font(12, 600))
+        lab.setStyleSheet(f"color: {WHITE};")
+        row.addWidget(lab)
+        picker = QComboBox()
+        picker.addItems(["auto", "en", "roman_urdu", "sindhi"])
+        picker.setFont(display_font(12, 500))
+        picker.setCurrentText(
+            str(cfg.get("profile", "language", default="auto")))
+        picker.currentTextChanged.connect(
+            lambda v: (cfg.set("profile", "language", value=v),
+                       self.changed.emit()))
+        row.addWidget(picker, 1)
+        lay.addLayout(row)
+        self._toggle_row(
+            "language", "Wake word ('Hey Nova')",
+            ("wake_word", "enabled"),
+            "'Hey Nova' / 'Nova suno' se command shuru karein. "
+            "Hands-free default mein Nova pehle se sun raha hota hai.")
+        wlay = self._card(
+            "language", "Wake phrase",
+            "Woh jumla jis se Nova jaagta hai.")
+        row = QHBoxLayout()
+        lab = QLabel("Wake phrase:")
+        lab.setFont(display_font(12, 600))
+        lab.setStyleSheet(f"color: {WHITE};")
+        row.addWidget(lab)
         self._wake_phrase = QLineEdit(
             str(cfg.get("wake_word", "phrase", default="hey nova")
                 or "hey nova"))
         self._wake_phrase.setPlaceholderText("hey nova")
+        self._wake_phrase.setFont(display_font(12, 400))
         self._wake_phrase.editingFinished.connect(
             lambda: cfg.set("wake_word", "phrase",
                             value=self._wake_phrase.text().strip()
                             or "hey nova"))
-        wake_row.addWidget(self._wake_phrase, 1)
-        self.body.addLayout(wake_row)
-        self._refresh_voice_status()
-        # ── Engine: API key + usage / limits (Stonic parity) ───────
-        # Nova is FREE — no plans, no payments. The engine is the
-        # user's own free Gemini key, or local-only when no key.
-        engine_head = QLabel("ENGINE — API KEY, USAGE & LIMITS")
-        engine_head.setFont(display_font(12, 700))
-        engine_head.setStyleSheet(f"color: {CYAN};")
-        self.body.addWidget(engine_head)
+        row.addWidget(self._wake_phrase, 1)
+        wlay.addLayout(row)
+
+    def _appearance_extra(self, cfg) -> None:
+        lay = self._card(
+            "appearance", "Theme & font",
+            "Nova ka professional dark theme: near-black panels, "
+            "cyan accent, bundled Inter font poori app mein "
+            "(headings, settings, chat — har jagah) aur JetBrains "
+            "Mono technical text ke liye. Font files app ke saath "
+            "aati hain, system font par depend nahi.")
+
+    def _startup_extra(self, cfg) -> None:
+        lay = self._card(
+            "startup", "Auto-update",
+            "Update check sirf fresh open par hota hai — running "
+            "session kabhi interrupt nahi hoti. Update/Skip aap "
+            "ke haath mein, data aur API key mehfooz rehte hain.")
+        self._toggle_row(
+            "startup", "Check for updates on open",
+            ("updates", "auto_check"),
+            "Fresh open par naya version check karein.")
+
+    # -- Engine page -----------------------------------------------------------
+    def _build_engine_page(self, cfg) -> None:
+        lay = self._card(
+            "engine", "ENGINE — API KEY, USAGE & LIMITS",
+            "Nova FREE hai — koi plan, koi payment nahi. Engine "
+            "aapki apni free Gemini key hai, ya key na ho to "
+            "local-only.")
         self.engine_status = QLabel("")
         self.engine_status.setWordWrap(True)
+        self.engine_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
         self.engine_status.setFont(mono_font(11))
         self.engine_status.setStyleSheet(f"color: {MUTED};")
-        self.body.addWidget(self.engine_status)
+        lay.addWidget(self.engine_status)
         self._refresh_engine_status()
-        # ── Data rule (Stonic parity) ──────────────────────────────
-        data_head = QLabel("DATA — STAYS ON THIS PC")
-        data_head.setFont(display_font(12, 700))
-        data_head.setStyleSheet(f"color: {CYAN};")
-        self.body.addWidget(data_head)
-        data_note = QLabel(
-            "Your files and memory stay on this PC unless YOU ask Nova "
-            "to send, share or upload something. Awareness and Camera "
-            "have separate OFF switches above — Awareness listens for "
-            "context, Camera is off by default and Nova does not use "
-            "it unless you turn it on.")
-        data_note.setWordWrap(True)
-        data_note.setStyleSheet(f"color: {MUTED}; font-size: 11px;")
-        self.body.addWidget(data_note)
-        # ── Email server (password reset) ──────────────────────────
-        smtp_head = QLabel("EMAIL SERVER — PASSWORD RESET")
-        smtp_head.setFont(display_font(12, 700))
-        smtp_head.setStyleSheet(f"color: {CYAN};")
-        self.body.addWidget(smtp_head)
-        smtp_note = QLabel(
-            "Reset codes are EMAILED only when this server is set up — "
-            "from your Gmail, with a Google App Password (turn on "
-            "2-Step Verification, then create an App Password for Nova "
-            "at myaccount.google.com -> Security -> App passwords). "
-            "Without a sender, Nova cannot send a reset email at all. "
-            "The app password is stored encrypted, never in plain text.")
-        smtp_note.setWordWrap(True)
-        smtp_note.setStyleSheet(f"color: {MUTED}; font-size: 11px;")
-        self.body.addWidget(smtp_note)
-        self._smtp_enabled = QCheckBox("Email reset codes (SMTP)")
-        self._smtp_enabled.setChecked(
-            bool(cfg.get("smtp", "enabled", default=False)))
-        self._smtp_enabled.setStyleSheet(f"color: {PAPER};")
-        self.body.addWidget(self._smtp_enabled)
-        self._smtp_server = QLineEdit(
-            str(cfg.get("smtp", "server", default="") or ""))
-        self._smtp_server.setPlaceholderText("smtp.gmail.com")
-        self._smtp_port = QLineEdit(
-            str(cfg.get("smtp", "port", default=587) or 587))
-        self._smtp_user = QLineEdit(
-            str(cfg.get("smtp", "username", default="") or ""))
-        self._smtp_user.setPlaceholderText("you@example.com")
-        self._smtp_pass = QLineEdit()
-        self._smtp_pass.setEchoMode(QLineEdit.EchoMode.Password)
-        self._smtp_pass.setPlaceholderText(
-            "App password (stored encrypted)")
-        for label, widget in (("SMTP server:", self._smtp_server),
-                              ("Port:", self._smtp_port),
-                              ("Username (email):", self._smtp_user),
-                              ("App password:", self._smtp_pass)):
-            row = QHBoxLayout()
-            row.addWidget(QLabel(label))
-            row.addWidget(widget)
-            self.body.addLayout(row)
-        smtp_btn = QPushButton("Save email server")
-        smtp_btn.clicked.connect(self._save_smtp)
-        self.body.addWidget(smtp_btn)
-        self.smtp_status = QLabel("")
-        self.smtp_status.setFont(mono_font(11))
-        self.smtp_status.setStyleSheet(f"color: {MUTED};")
-        self.body.addWidget(self.smtp_status)
-        key_row = QHBoxLayout()
-        key_row.addWidget(QLabel("Gemini API key:"))
+        klay = self._card(
+            "engine", "Gemini API key",
+            "Free key Google AI Studio (aistudio.google.com) se "
+            "milti hai. Key encrypted save hoti hai, sirf is PC "
+            "par — kabhi plain text, kabhi chat mein nahi.")
+        row = QHBoxLayout()
+        lab = QLabel("Gemini API key:")
+        lab.setFont(display_font(12, 600))
+        lab.setStyleSheet(f"color: {WHITE};")
+        row.addWidget(lab)
         self.key_edit = QLineEdit()
         self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.key_edit.setPlaceholderText(
             "AIza… (stored encrypted, local only)")
-        key_row.addWidget(self.key_edit)
-        save_btn = QPushButton("Save key")
-        save_btn.clicked.connect(self._save_key)
-        key_row.addWidget(save_btn)
-        self.body.addLayout(key_row)
+        self.key_edit.setFont(display_font(12, 400))
+        row.addWidget(self.key_edit, 1)
+        save_btn = self._primary_btn("Save key", self._save_key)
+        row.addWidget(save_btn)
+        klay.addLayout(row)
         self.key_status = QLabel(
-            "Key stored: " + ("YES (encrypted)" if agent.has_key() else "NO")
-            + "  ·  Cloud sync: not set up (P2 — needs a Supabase project)")
+            "Key stored: "
+            + ("YES (encrypted)" if self.agent.has_key() else "NO")
+            + "  ·  Cloud sync: not set up (P2 — needs a Supabase "
+              "project)")
+        self.key_status.setWordWrap(True)
         self.key_status.setFont(mono_font(11))
         self.key_status.setStyleSheet(f"color: {MUTED};")
-        self.body.addWidget(self.key_status)
-        self.body.addStretch()
+        klay.addWidget(self.key_status)
+        dlay = self._card(
+            "engine", "DATA — STAYS ON THIS PC",
+            "Your files and memory stay on this PC unless YOU ask "
+            "Nova to send, share or upload something. Awareness "
+            "and Camera have separate OFF switches — Awareness "
+            "listens for context, Camera is off by default and "
+            "Nova does not use it unless you turn it on.")
+        _ = dlay
+
+    # -- Email page --------------------------------------------------------------
+    def _build_email_page(self, cfg) -> None:
+        lay = self._card(
+            "email", "EMAIL SERVER — PASSWORD RESET",
+            "Reset codes EMAILED only when this server is set up — "
+            "from your Gmail, with a Google App Password (turn on "
+            "2-Step Verification, then create an App Password for "
+            "Nova at myaccount.google.com -> Security -> App "
+            "passwords). Without a sender, Nova cannot send a "
+            "reset email at all. The app password is stored "
+            "encrypted, never in plain text.")
+        self._smtp_enabled = QCheckBox("Email reset codes (SMTP)")
+        self._smtp_enabled.setChecked(
+            bool(cfg.get("smtp", "enabled", default=False)))
+        self._smtp_enabled.setFont(display_font(12, 500))
+        self._smtp_enabled.setStyleSheet(f"color: {WHITE};")
+        lay.addWidget(self._smtp_enabled)
+        self._smtp_server = self._field(
+            lay, "SMTP SERVER",
+            str(cfg.get("smtp", "server", default="") or ""),
+            placeholder="smtp.gmail.com")
+        self._smtp_port = self._field(
+            lay, "PORT", str(cfg.get("smtp", "port", default=587) or 587))
+        self._smtp_user = self._field(
+            lay, "USERNAME (EMAIL)",
+            str(cfg.get("smtp", "username", default="") or ""),
+            placeholder="you@example.com")
+        self._smtp_pass = self._field(
+            lay, "APP PASSWORD", placeholder="App password (stored encrypted)",
+            password=True)
+        lay.addWidget(self._primary_btn(
+            "Save email server", self._save_smtp, "email"))
+        self.smtp_status = QLabel("")
+        self.smtp_status.setWordWrap(True)
+        self.smtp_status.setFont(mono_font(11))
+        self.smtp_status.setStyleSheet(f"color: {MUTED};")
+        lay.addWidget(self.smtp_status)
 
     def _refresh_voice_status(self) -> None:
         gender = str(self.agent.config.get("voice", "gender",
@@ -978,13 +1626,15 @@ class ApprovalOverlay(OverlayDialog):
         hint.setStyleSheet(f"color: {MUTED};")
         self.body.addWidget(hint)
         row = QHBoxLayout()
-        approve = QPushButton("✅ Approve karo")
+        approve = QPushButton("Approve karo")
+        approve.setIcon(icon("check", "#2FBF71", 16))
         approve.setStyleSheet(
             f"background: #0E3A2E; color: #2FBF71; "
             f"border: 1px solid #2FBF71; border-radius: 999px; "
             f"padding: 10px 22px; font-weight: 700;")
         approve.clicked.connect(lambda: self._decide(True))
-        reject = QPushButton("🚫 Nahi karo")
+        reject = QPushButton("Nahi karo")
+        reject.setIcon(icon("close", "#D64545", 16))
         reject.setStyleSheet(
             f"background: #3A1420; color: #D64545; "
             f"border: 1px solid #D64545; border-radius: 999px; "
@@ -1117,13 +1767,13 @@ class DemoDesktopOverlay(OverlayDialog):
     The real desktop is never shown or touched here."""
 
     def __init__(self, parent, state: dict):
-        super().__init__(parent, "🖥️ DEMO DESKTOP — COMPUTER CONTROL")
+        super().__init__(parent, "DEMO DESKTOP — COMPUTER CONTROL")
         self.setFixedSize(920, 720)
         self.body.addWidget(_DemoCanvas(state))
         steps = (state or {}).get("last_steps") or []
         if steps:
             lines = "\n".join(
-                f"{'✅' if s.get('ok') else '⚠️'} Step {s['n']}: "
+                f"{'[OK]' if s.get('ok') else '[!]'} Step {s['n']}: "
                 f"{s['label']} — {s.get('detail', '')}"
                 for s in steps)
         else:

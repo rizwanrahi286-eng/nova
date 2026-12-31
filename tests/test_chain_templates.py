@@ -120,7 +120,7 @@ class ChainTemplatesTest(unittest.TestCase):
         self.agent.handle_text("approve karo")
         reply = self.agent.handle_text(cmd)
         self.assertIn("pehle mukammal", reply)  # no double-send
-        self.assertEqual(len(PluginRunner().names()), 19)
+        self.assertEqual(len(PluginRunner().names()), 33)
         self.assertIn("chain_templates", PluginRunner().names())
 
 

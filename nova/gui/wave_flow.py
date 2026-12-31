@@ -9,6 +9,11 @@ Motion reacts to Nova's state (idle slow/dim, listening alive,
 thinking swirling, speaking fastest). Reduced motion: env
 NOVA_REDUCED_MOTION=1 or 'wave flow off' — one static frame, no
 timer. ~20 fps on a 160x90 field: cheap on any laptop.
+
+Muhammad's 2026-12-21 order: ONLY these background animation
+layers sit at 25% opacity over the solid near-black base, so the
+waves show halka halka. The dashboard/UI above is a separate
+widget tree and stays full-bright, completely unchanged.
 """
 
 from __future__ import annotations
@@ -23,6 +28,11 @@ from PyQt6.QtWidgets import QWidget
 from ..wave_flow import color_at, field_value, params_for, ribbon_points
 
 _FIELD_W, _FIELD_H = 160, 90
+
+# Solid main background (Stonic BG #050508) — always full strength.
+_BASE_COLOR = QColor(5, 5, 8)
+# Animation layers only (field + ribbons + vignette): 25% opacity.
+BACKGROUND_LAYER_OPACITY = 0.25
 
 
 class WaveFlowBackground(QWidget):
@@ -89,6 +99,12 @@ class WaveFlowBackground(QWidget):
         w, h = self.width(), self.height()
         if w <= 0 or h <= 0:
             return
+        # 1) Solid near-black main background, full strength.
+        painter.fillRect(self.rect(), _BASE_COLOR)
+        # 2) Animation layers only at 25% opacity over that base.
+        #    Dashboard widgets paint separately above this widget,
+        #    so their brightness/opacity is not affected at all.
+        painter.setOpacity(BACKGROUND_LAYER_OPACITY)
         painter.drawPixmap(self.rect(), self._field_pixmap())
         # Translucent ribbon bands over the field (the lehren).
         bands = ((0.30, 46.0, 0.0, 26), (0.52, 58.0, 2.1, 20),
@@ -106,4 +122,5 @@ class WaveFlowBackground(QWidget):
             painter.fillPath(path, QColor(34, 211, 238, alpha))
         # Vignette: edges fall back to Stonic near-black.
         painter.fillRect(self.rect(), QColor(5, 5, 8, 70))
+        painter.setOpacity(1.0)
         painter.end()

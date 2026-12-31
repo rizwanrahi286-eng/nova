@@ -11,7 +11,7 @@ is not touched by this project.
 - **Voice-first control** — Gemini Live voice loop (mic in, audio out,
   interruption, listening/thinking/speaking states) + text chat, always
   in sync: everything spoken is typed in the chat board as it is spoken.
-- **48 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
+- **60 tools + plugins** — apps, files, system, browser, weather (Open-Meteo,
   free), file organizer, bulk rename, system cleanup, startup manager,
   clipboard history, screen reader, battery/sleep/hibernate, reminders,
   notes, memory, web search, YouTube, and more. See `TOOLS.md`.
@@ -19,6 +19,16 @@ is not touched by this project.
   every step and an honest stop on failure.
 - **Daily engine** — morning brief 08:00, evening summary 19:00, daily
   tasks runner, every run logged.
+- **Home Dashboard (v0.31.0, 2026-12-31)** — ek nazar home screen: greeting, urgent strip, aaj ka focus, agenda, background activity panel ('home dashboard'); saath Notes Summary + Follow-up Flagger ('notes summary: <notes>') local extractive khulasa aur follow-up lines alag.
+- **7-Agent Team Board (v0.30.0, 2026-12-31)** — CEO/Product/Designer/Developer/Tester/Marketer/Support cards board par, halat + akhri draft, CEO faisla approval gate ke saath ('team dikhao', 'team approve/reject').
+- **Proactive Gate (v0.29.0, 2026-12-31)** — login rundown din mein aik dafa khud, nudge policy quiet/balanced/active user ke control mein (cooldown + duplicate guard), 'nudge mode ...' / 'login rundown on/off'.
+- **Trace View (v0.28.0, 2026-12-30)** — step-by-step jawab ke qadam glowing nodes board par, pehla model fail ho to dusra khud sambhalta hai (red qadam saaf dikhta hai), 'trace dikhao' / 'asal mein kya kiya' check view, Evidence Guard se joda.
+- **Persona Hub (v0.27.0, 2026-12-30)** — naam + lehja (butler/dost/CEO/assistant/mentor), voice reply mode (always/voice-only/off), approval-wali skill notes (pending jab tak user approve na kare), team view board.
+- **Morning Rundown (v0.26.0, 2026-12-30)** — subah ki aik
+  rundown: urgent pehle (pending approval, inbox sawal,
+  overdue), Top-3 focus, chal raha kaam, agla scheduled.
+  'morning rundown' / 'quiet check' — urgent na ho to Nova
+  khamosh rehti hai. Routine mein bhi schedule hoti hai.
 - **Nova Pulse (v0.3.0, 2026-12-12)** — proactive check-in: Nova scans
   open/overdue/due tasks itself, ranks them, and gives a Top-3 focus
   list + activity feed. Say "Nova pulse" or "aaj focus kya hai".
@@ -88,6 +98,122 @@ is not touched by this project.
   "aakhri chain ko template banao naam X" saves the last chain,
   templates export/import as portable JSON, secrets refused, and
   the Send step still pauses for your approval.
+- **Event Triggers (v0.14.0, 2026-12-22)** — Nova watches a
+  local file or folder and wakes itself when it changes:
+  "trigger banao: jab file 'D:\\report.txt' change ho to
+  reminder report tayyar hai" or "jab folder 'D:\\inbox' mein
+  nayi file aaye to pulse check-in". Existing files never fire
+  (baseline snapshot), each change fires once at check-in or
+  "triggers check", reminder / Pulse / Task Chain actions,
+  pause/resume/delete/history included — and a chain trigger's
+  Send still pauses for your approval. Metadata only, contents
+  never read, secret paths refused. Honest limit: checks run
+  while Nova is running or at next check-in — no cloud claim.
+- **Auto-update + Full Computer + Nova Sky + Awareness
+  (v0.14.0, 2026-12-22)** — update check sirf fresh open par,
+  kaam shuru hone se pehle **Update / Skip** prompt (running
+  session kabhi interrupt nahi, Skip version yaad rehta hai,
+  settings/data/API key mehfooz). "browser open karo" / "brave
+  mein search karo" jaisi full-computer commands code mein
+  execute hoti hain (pehle se khula app samne, duplicate nahi;
+  send/delete/pay approval-first). Nova Sky pill se annotated
+  screen control, Awareness ON par local-context suggestions
+  (window title only, OFF = privacy clear), aur dim background
+  layers (0.25 opacity, dashboard full bright).
+- **Profile + Settings + realistic globe (v0.16.1, 2026-12-23)**
+  — avatar (initial) click = full profile detail; edit profile +
+  change password in Settings -> Profile (email is the login ID,
+  not editable). Settings is a high-level two-pane layout with
+  category nav, search and description cards. Professional painted
+  line icons + bundled Inter font across the whole app, no
+  fullscreen buttons in chatbot/Visual Hub, Notes scrolls without
+  overlap, Gesture tab reachable at every width (honest camera/
+  tracking status), Your World hover = single card border, and
+  the globe is a realistic textured Earth rotating smoothly.
+  Practical commands execute in code ("youtube kholo",
+  "calculator kholo", typed while voice is live too) with honest
+  success/failure — never a fake "khol diya".
+- **Template Automations (v0.17.0, 2026-12-24)** — a saved Chain
+  Template now runs itself on a schedule or a file/folder event:
+  "template invoice roz subah 9 baje chalao
+  message=Assalamualaikum, amount=100, tax=17" (English:
+  "schedule template invoice daily 9am with message=...") or
+  "template invoice jab file 'D:\\orders.txt' change ho to
+  chalao message=...". Fill-in values are captured when the
+  automation is created — a missing required value, a
+  secret-looking value, or an unknown template is refused
+  plainly and nothing is created; Nova never guesses at run
+  time. Slot guard + signature guard prevent double-runs, a
+  missed slot catches up once (labelled) at next check-in,
+  pause/resume/delete/list/history/run-now included, and the
+  demo Send still pauses for your approval. Honest limit: runs
+  while Nova is running, or catches up at next open — no cloud
+  claim; the chain runs on the demo desktop.
+- **Nova Run Report (v0.19.0, 2026-12-25)** — one unified local
+  report of what Nova actually ran: "nova report" / "aaj ki
+  report" (today), "kal ki report" (yesterday), "haftay ki
+  report" / "weekly report" (last 7 days). Routine runs, event
+  trigger fires and template automation runs (catch-ups
+  labelled) in time order, Safety Guard approval counts
+  (asked/approved/rejected/stop) from the audit log, any pending
+  approval shown clearly, and the next scheduled runs. It reads
+  only existing local records — nothing new is collected,
+  secrets stay redacted, and an empty period is reported
+  honestly with the active automation count.
+- **Nova Keyword Watch (v0.20.0, 2026-12-26)** — content
+  triggers, privacy-first: "keyword watch banao: jab file
+  'D:\\orders.txt' mein 'urgent' aaye to reminder naya urgent
+  order aaya". Nova watches a text file YOU chose for a NEW
+  occurrence of a keyword (case-insensitive) and then surfaces
+  a reminder, runs a Pulse check-in, or runs a Task Chain
+  (its Send still pauses for approval). The baseline count is
+  saved at creation, so old occurrences never fire and each
+  new one fires exactly once (checked on "keyword watch
+  check" or at check-in). Only the count is stored — file
+  content is never saved or shown; secret-looking paths,
+  binary files and files over 2 MB are refused plainly.
+  Pause/resume (resume re-baselines), delete, list and history
+  included; fires also appear in the Run Report.
+- **Nova Agent Inbox (v0.21.0, 2026-12-26)** — Alma-inspired,
+  Nova's own code: every agent task in one inbox sorted
+  **Needs Input** first, then Working, then Done. Questions carry
+  tap-to-answer choices ("inbox 1 jawab 1"), next instructions
+  queue while a task works and surface when it finishes, and
+  **Prompt Apps** save a daily command under one name
+  ("prompt app chalao daily report"). The inbox exports to a
+  JSON backup; the plugin sends nothing itself — any sensitive
+  step still pauses for Safety Guard approval. Phone approval is
+  not in this version yet.
+- **Nova Routine Suggestions (v0.22.0, 2026-12-27)** —
+  suggest-only mashware from your own local records, each with
+  its evidence: no Pulse routine → daily 09:00 Pulse check-in;
+  no evening report reminder → daily 20:00 "nova report"
+  reminder; a Chain Template that already ran at least twice
+  with no template automation → the exact schedule command
+  (accepting never auto-schedules it — you supply the values);
+  a saved Prompt App → a daily reminder for it. Say "routine
+  mashwara" / "routine suggestions"; viewing creates nothing,
+  "mashwara 1 accept karo" creates only a safe pulse/reminder
+  routine (duplicate-guarded), "mashwara 1 dismiss karo" is
+  persisted so it never returns, "suggestions history" shows
+  the record.
+- **Nova Keyword Watch Folder Mode (v0.23.0, 2026-12-28)** —
+  the same privacy-first content trigger, now for a whole
+  folder: "keyword watch banao: jab folder 'D:\\orders' mein
+  'urgent' aaye to reminder naya urgent order aaya". Nova counts
+  the keyword across the folder's top-level text files (max
+  50; secret-looking, binary and over-2 MB files are skipped
+  and reported; sub-folders are not scanned). A new file or a
+  new occurrence fires once; only the total count is stored.
+- **Nova Front Activation + Background Presence (v0.24.0,
+  2026-12-29)** — closing the dashboard (X) hides Nova to the
+  system tray instead of quitting, voice keeps running; say
+  "Hey Nova", "Nova suno" or "Nova samne aao" from any app and
+  Nova comes to the front, the rest of the command runs in the
+  same breath. Mid-sentence "nova" never triggers; 3-second
+  cooldown. Honest limit: phrase detection on the live voice
+  transcript, not a DSP hotword model yet — Nova must be
+  running (tray counts) with voice on and mic allowed.
 - **Memory** — per-user, local-first (JSON + SQLite). Nothing is
   uploaded. API keys are stored encrypted, never in plaintext.
 - **Open voice** — Nova listens to every voice (2026-12-06, Muhammad's

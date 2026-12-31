@@ -33,13 +33,13 @@ class _PluginCase(unittest.TestCase):
 # ── runner / registration ──────────────────────────────────────────────────
 
 class TestEccPluginsRegistered(_PluginCase):
-    def test_runner_discovers_nineteen(self):
+    def test_runner_discovers_twentyeight(self):
         self.assertEqual(self.runner.names(),
-                         ["agent_team", "chain_templates", "computer_control", "context_engine", "daily_engine", "first_run_greeting",
-                          "marketing_agent", "planner", "proactive_pulse", "routines",
+                         ["agent_inbox", "agent_team", "awareness", "chain_templates", "computer_control", "context_engine", "daily_engine", "event_triggers", "first_run_greeting",
+                          "front_activation", "keyword_watch", "marketing_agent", "memory_profile", "planner", "proactive_pulse", "routine_suggestions", "routines", "run_report",
                           "safety_guard",
                           "security_reviewer",
-                          "seo_specialist", "smart_memory", "task_chains", "task_memory",
+                          "seo_specialist", "smart_memory", "task_chains", "task_memory", "template_automations",
                           "video_editing", "wake_word", "wave_flow"])
 
     def test_each_plugin_has_attribution(self):

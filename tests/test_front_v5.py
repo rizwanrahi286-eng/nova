@@ -130,11 +130,12 @@ class TestGlobeFineDots(unittest.TestCase):
                 total += 1
                 if (c.red() + c.green() + c.blue()) // 3 > 100:
                     bright += 1
-        # Dense dots: clearly visible, but under a third of the
-        # disc is bright (the laptop blob was a solid bright mass).
-        self.assertGreater(bright, 200, "globe dots must be visible")
-        self.assertLess(bright, total // 3,
-                        f"globe reads as a solid blob: {bright}/{total}")
+        # Realistic textured Earth (2026-12-23): continents and
+        # oceans render as a real planet — plenty of bright land/
+        # cloud pixels, but the dark space around it stays dark.
+        self.assertGreater(bright, 600, "earth must be visible")
+        self.assertLess(bright, total * 2 // 3,
+                        f"globe fills the whole frame: {bright}/{total}")
 
 
 class TestFigureBrightAndBig(unittest.TestCase):

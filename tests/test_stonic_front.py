@@ -119,7 +119,11 @@ class TestStonicLayout(unittest.TestCase):
 
     def test_header_nova_no_billing(self):
         texts = [w.text() for w in self.window.findChildren(QLabel)]
-        self.assertTrue(any(t == "NOVA" for t in texts))
+        # Muhammad (2026-12-23): top bar par sirf N logo, "NOVA"
+        # text nahi; version label waisa hi rahega.
+        self.assertFalse(any(t == "NOVA" for t in texts))
+        from nova import __version__
+        self.assertTrue(any(t == f"v{__version__}" for t in texts))
         btns = [b.text() for b in self.window.findChildren(QPushButton)]
         # v7: nav buttons carry a glyph ("⊞  Feedback"), so match
         # by substring, not exact text.
@@ -292,11 +296,11 @@ class TestNoOpacityEntrance(unittest.TestCase):
 
 
 class TestFeaturesIntact(unittest.TestCase):
-    def test_29_tools_plus_17_plugins(self):
+    def test_29_tools_plus_23_plugins(self):
         tmp = tempfile.mkdtemp(prefix="nova-stonic-feat-")
         agent = Agent(paths=NovaPaths(Path(tmp)))
         self.assertEqual(len(agent.tools.names()), 29)
-        self.assertEqual(len(agent.plugins.names()), 19)
+        self.assertEqual(len(agent.plugins.names()), 33)
 
     def test_original_voice_kept(self):
         self.assertEqual(TTSEngine().speed, 1.0)

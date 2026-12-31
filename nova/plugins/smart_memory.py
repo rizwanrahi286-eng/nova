@@ -147,6 +147,10 @@ def extract_facts(text: str) -> list[dict]:
 def learn(session_memory=None, text: str = "",
           now: datetime | None = None) -> str:
     now = now or datetime.now()
+    from . import memory_profile
+    if memory_profile.learning_paused(session_memory):
+        return ("Memory learning paused hai — ye baat save nahi ki. "
+                "'Memory resume karo' bolein to phir seekhun ga.")
     facts = extract_facts(text)
     if facts and facts[0]["category"] == "secret":
         return ("Ye secret lagta hai — password/key/token main memory "

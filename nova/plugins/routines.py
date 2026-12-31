@@ -199,6 +199,8 @@ def due_slot(sch: dict, now: datetime) -> datetime | None:
 
 def _kind_and_payload(text: str) -> tuple[str, str]:
     low = (text or "").lower()
+    if "rundown" in low:
+        return "rundown", ""
     if "chain" in low or ("note" in low and "mail" in low):
         return "chain", text
     if any(w in low for w in ("pulse", "check-in", "checkin",
@@ -222,7 +224,8 @@ def create_routine(session_memory, text: str,
     kind, payload = _kind_and_payload(text)
     routines = load_routines(session_memory)
     name = {"pulse": "Pulse check-in", "chain": "Task Chain",
-            "reminder": "Reminder"}[kind]
+            "reminder": "Reminder",
+            "rundown": "Morning Rundown"}[kind]
     record = {
         "id": (routines[-1]["id"] + 1) if routines else 1,
         "name": name, "kind": kind, "payload": (payload or "")[:300],
@@ -303,6 +306,9 @@ def _manage(session_memory, text: str, action: str) -> str:
 # -- execution -------------------------------------------------------------------
 
 def _execute(session_memory, r: dict) -> str:
+    if r["kind"] == "rundown":
+        from . import morning_rundown as _mr
+        return _mr.rundown_text(session_memory)
     if r["kind"] == "pulse":
         from . import context_engine as _ce
         return _ce.checkin_text(session_memory)

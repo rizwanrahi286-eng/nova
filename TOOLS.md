@@ -1,6 +1,6 @@
-# Nova — the 48 tools + plugins (P1 clean rebuild)
+# Nova — the 60 tools + plugins (P1 clean rebuild)
 
-29 tools + 19 plugins = 48. The v1 catalogue was 29 + 4 = 33; the 5
+29 tools + 31 plugins = 60. The v1 catalogue was 29 + 4 = 33; the 5
 ECC-port plugins (planner, security_reviewer, video_editing,
 marketing_agent, seo_specialist) landed 2026-12-05 — original Nova
 code adapting the ECC workflows (affaan-m/ECC, MIT), zero Mark-LVII
@@ -43,7 +43,7 @@ confirmation.
 | 28 | save_memory | Save a fact | Secrets (key/token/password) are REFUSED |
 | 29 | recall_memory | Search memory by keyword | |
 
-## Plugins (19, in `nova/plugins/`)
+## Plugins (27, in `nova/plugins/`)
 
 | Plugin | What it does |
 |---|---|
@@ -65,6 +65,18 @@ confirmation.
 | wave_flow | Dashboard wave background control: 'wave flow on/off/status', 'lehren band karo' (off = static reduced-motion frame, persisted) |
 | routines | Scheduled routines in plain words (EN + Roman Urdu): daily/weekday/weekly pulse check-in, saved Task Chain, or reminder; run-now test, pause/resume/delete/history, missed-slot catch-up once at check-in, slot guard no double-run; chain Send still pauses for approval |
 | chain_templates | Reusable Task Chain templates with {variables} + {var=default}: save once, run with fresh values, missing value asked (never guessed, nothing half-runs), versioned re-saves, save-last-chain, JSON export/import, secrets refused; Send still approval-first |
+| awareness | Local context awareness (Nova messages + active window title only, never screen/camera/keystrokes; OFF clears observed context; secrets redacted) |
+| event_triggers | Event triggers: watch a local file/folder, fire reminder/Pulse/Task Chain once per real change (baseline snapshot, signature guard, pause/resume/delete/history, metadata only, secret paths refused); chain Send still approval-first |
+| memory_profile | Memory Profile v2: topic-wise facts with ids, correct a wrong fact in place, mute ('zikr mat karo') so context never mentions it, pause/resume learning, health check, JSON export/import; local only, secrets refused |
+| template_automations | Template automations: saved Chain Template on a plain-words schedule (daily/weekdays/weekly, EN + Roman Urdu) or file/folder change; fill-in values captured at create time (missing/secret value or unknown template refused, nothing created, never guessed at run time), slot + signature guards, missed-slot catch-up once, pause/resume/delete/list/history/run-now; demo Send still approval-first, honest local-only limit |
+| run_report | Nova Run Report: unified local report — routine runs + event trigger fires + template automation runs (catch-ups labelled, time order, cap 10 + '+N aur'), safety approval counts (asked/approved/rejected/stop), pending approval, next scheduled; aaj/kal/hafta (last 7 days), reads only existing local records, secrets redacted, empty period honest |
+| keyword_watch | Keyword Watch: user-chosen text file YA folder (top-level text files max 50, secret/binary/bari skip, sub-folder nahi) mein naya keyword occurrence (case-insensitive, baseline count, aik naya = aik fire) par reminder/Pulse/Task Chain; sirf ginti save, content kabhi save/show nahi, secret paths/binary/>2MB refused, pause/resume/delete/list/history, chain Send approval-first, fires Run Report mein bhi |
+| agent_inbox | Agent Inbox (Alma-inspired, own code): Needs Input/Working/Done sorted inbox, tap-to-answer choices, next-message queue, Prompt Apps, JSON export/history; plugin kuch send nahi karta, sensitive step Safety Guard approval-first; phone approval abhi nahi |
+| routine_suggestions | Routine Suggestions (suggest-only): maujooda local records parh kar evidence ke saath mashware — Pulse routine na ho to roz 09:00 Pulse, shaam report reminder na ho to roz 20:00 'nova report', >=2 dafa chala template bina automation ke ho to exact schedule command (accept par auto-schedule NAHI, values user dega), Prompt App ka roz reminder; dekhne se kuch create nahi, accept sirf safe pulse/reminder duplicate guard ke saath, dismiss persisted dobara nahi aata, history |
+| front_activation | Front Activation + Background Presence: X = system tray (quit nahi, voice chalti rehti hai, tray menu Open/Quit), 'Hey Nova'/'Nova suno'/'Nova samne aao' kisi bhi app se dashboard samne laye + baaki command usi saans mein, mid-sentence nova trigger nahi, 3s cooldown, activations count local; honest: transcript phrase detection, DSP hotword abhi nahi, Nova chal rahi ho+voice on+mic allowed lazmi |
+| evidence_guard | Evidence Guard: action evidence log (secrets redacted), assessor saboot check (kaam hua sirf proof par), exact-call single-use approval 5-min expiry, credential isolation |
+| morning_rundown | Morning Rundown: urgent pehle (pending approval/inbox needs-input/overdue), Pulse Top-3 focus, working+queue, agli 3 scheduled routines; 'quiet check' urgent na ho to khamosh; routine kind 'rundown' schedule+catch-up; khud kuch send/delete/pay nahi, approval consume nahi |
+| proactive_gate | Proactive Gate: login rundown din mein aik dafa khud (date guard), nudge policy quiet/balanced/active (cooldown 4h/1h, duplicate signature guard, quiet mein nudge kabhi nahi), 'login rundown on/off'; khud kuch send/delete/pay nahi, approval consume nahi |
 | seo_specialist | ECC seo-specialist workflow: on-page audit of supplied HTML (title, meta description, headings, alt text, canonical, robots, JSON-LD, thin content, internal links) with severity + fix; never claims live ranking/crawl/Core Web Vitals data |
 
 ## "Obvious safe version" implementations

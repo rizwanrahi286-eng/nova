@@ -281,12 +281,12 @@ class TestResponsiveFitsEverySize(unittest.TestCase):
             self.assertLessEqual(window.left_panel.width(), 240)
             self.assertFalse(window.connector.isVisible(),
                              "strip must hide below 1000px")
-            # Hub suggestions hide below 1280px (by design); the hub
-            # keeps its graphic + question, nothing overlaps.
-            self.assertFalse(window.hub_suggestions[0].isVisible())
-            bar = window._centre_scroll.verticalScrollBar()
-            self.assertEqual(bar.maximum(), 0,
-                             "centre scrollbar at 900x700")
+            # Gesture/hub responsive (2026-12-23): tabs +
+            # suggestions stay reachable at narrow widths; the
+            # hub stacks and the centre column may scroll instead
+            # of hiding content or overlapping.
+            self.assertTrue(window.hub_tabs.isVisible())
+            self.assertTrue(window.hub_suggestions[0].isVisible())
         finally:
             window.close()
 

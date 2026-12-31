@@ -26,12 +26,12 @@ import math
 import threading
 from pathlib import Path
 
-from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (QBrush, QColor, QFont, QLinearGradient, QPainter,
                          QPen, QPixmap, QRadialGradient)
 from PyQt6.QtWidgets import QFrame, QPushButton, QWidget
 
-from .theme import CYAN, NAVY, NAVY_2
+from .theme import CYAN, NAVY, NAVY_2, display_font
 
 # ── VoiceOrb ───────────────────────────────────────────────────────────────
 
@@ -326,14 +326,16 @@ class ToggleSwitch(QWidget):
         return self._checked
 
     def setChecked(self, checked: bool) -> None:
+        # Qt semantics: programmatic change emits toggled too, so
+        # Awareness on/off works from code, not only mouse clicks.
         checked = bool(checked)
         if checked != self._checked:
             self._checked = checked
             self.update()
+            self.toggled.emit(self._checked)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt naming
         self.setChecked(not self._checked)
-        self.toggled.emit(self._checked)
         super().mousePressEvent(event)
 
     def paintEvent(self, _event) -> None:
@@ -379,18 +381,17 @@ class RailButton(QPushButton):
         self.setFixedHeight(62)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet("background: transparent; border: none;")
-        super().setText(f" {glyph}  {name}")
+        super().setText(name)
 
     def set_mode(self, mode: str, px: int) -> None:
         """Pick the display mode + font size (see _fit_rail_buttons)."""
         self._mode = mode if mode in ("full", "compact", "name") else "name"
-        font = QFont("Inter", px, 700)
+        font = display_font(px, 700)
         font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 112)
         self.setFont(font)
-        if self._mode == "name":
-            super().setText(self._name)
-        else:
-            super().setText(f" {self._glyph}  {self._name}")
+        # Text is always the plain name — the icon is painted
+        # (professional line icon), never a glyph in the text.
+        super().setText(self._name)
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -419,20 +420,34 @@ class RailButton(QPushButton):
         p.drawEllipse(int(w - 20 - 3), int(h / 2 - 3), 7, 7)
         p.setFont(self.font())
         if self._mode == "full":
-            # Icon box (26px, rounded 7) with the glyph inside.
+            # Icon box (26px, rounded 7) with a professional line
+            # icon inside (2026-12-23 — no dingbat glyphs).
             iy = (h - 26) / 2
             p.setBrush(QBrush(QColor(c.red(), c.green(), c.blue(), 46)))
+            p.setPen(Qt.PenStyle.NoPen)
             p.drawRoundedRect(14, int(iy), 26, 26, 7, 7)
-            p.setPen(QPen(self._color))
-            p.drawText(QRectF(14, 0, 26, h),
-                       Qt.AlignmentFlag.AlignCenter, self._glyph)
+            from .icons import draw_icon
+            _icon_name = {"MEMORY": "memory", "SKILLS": "skills",
+                          "CHARACTER": "character",
+                          "SETTING": "settings"}.get(self._name,
+                                                     "settings")
+            draw_icon(p, _icon_name,
+                      QRectF(18, iy + 4, 18, 18),
+                      self._color.name(), width=1.9)
             p.setPen(QPen(QColor("#FFFFFF")))
             p.drawText(QRectF(51, 0, max(0, w - 51 - 28), h),
                        Qt.AlignmentFlag.AlignLeft
                        | Qt.AlignmentFlag.AlignVCenter, self._name)
         else:
+            from .icons import draw_icon
+            _icon_name = {"MEMORY": "memory", "SKILLS": "skills",
+                          "CHARACTER": "character",
+                          "SETTING": "settings"}.get(self._name,
+                                                     "settings")
+            draw_icon(p, _icon_name, QRectF(10, h / 2 - 8, 16, 16),
+                      self._color.name(), width=1.9)
             p.setPen(QPen(QColor("#FFFFFF")))
-            p.drawText(QRectF(14, 0, max(0, w - 14 - 28), h),
+            p.drawText(QRectF(32, 0, max(0, w - 32 - 28), h),
                        Qt.AlignmentFlag.AlignLeft
                        | Qt.AlignmentFlag.AlignVCenter, self.text())
 
@@ -502,65 +517,64 @@ class ChamferPanel(QFrame):
             p.drawPolygon(poly)
 
 
-# ── DottedGlobeWidget (Stonic front) ───────────────────────────────────────
-# The reference globe is a DOTTED sphere (cyan dots on dark), not a
-# photo-textured Earth: REAL continent outlines from the land bitmap
-# (nova/gui/landmask.py — derived from the bundled Blue Marble
-# texture), sampled as a dot matrix, orthographically projected,
-# slowly rotating, with blinking research dots. Land dots are dense
-# (every 3°); the oceans carry only a sparse faint dot grid so the
-# sphere still reads as a sphere. No texture file, no copied image.
+# ── DottedGlobeWidget (YOUR WORLD) — REALISTIC Earth ───────────────────────
+# 2026-12-23, Muhammad's order: "globe professional realistic full
+# animation". The old cyan dot-matrix globe is replaced by a real
+# textured Earth: the bundled NASA Blue Marble equirectangular
+# texture (assets/earth-texture.jpg) is orthographically projected
+# every frame with a PIL mesh warp (C-speed, ~5ms at 280px), so the
+# planet rotates SMOOTHLY at ~30fps with correct continent shapes,
+# ocean/land colour, polar caps, a -12° axial tilt, day-side
+# shading + terminator falloff, specular highlight, atmosphere rim
+# glow, a faint graticule, twinkling stars behind, the pulsing
+# Pakistan home marker and research dots on the front hemisphere.
+# Class name + API (set_size/set_dots/set_rotation/rotation_deg/
+# _project/land_dot_count) are kept so the window and older tests
+# keep working; land_dot_* now describe the faint graticule dots
+# drawn over the texture. Without Pillow/texture it falls back to
+# the shaded dotted sphere (never a blank box).
 
 class DottedGlobeWidget(QWidget):
-    """Rotating dotted globe with real continents (Stonic 'YOUR WORLD').
+    """Realistic rotating Earth (YOUR WORLD panel)."""
 
-    v5 (2026-12-07, Muhammad's laptop screenshot): on his laptop
-    the continents rendered as big blotchy blobs (South America one
-    solid triangle) instead of the mockup's fine dense dots. Root
-    cause: the dot DIAMETER (up to ~6.8px at size 230) was larger
-    than the 3° land-cell spacing (~5.3px at the disc centre), so
-    neighbouring dots merged into a solid blob — and the half-step
-    pass doubled the overlap. The fix is geometric, not DPI magic:
-    dots are now much smaller than the cell spacing (max ~1.5px
-    radius, scaled to the widget size so the ratio holds at any
-    size, divided by the device pixel ratio so a HiDPI screen does
-    not inflate them back), lighter (lower alpha), and the land is
-    sampled DENSER (every 1.5° via the 3° landmask's nearest cell)
-    so the continents read as fine dotted shapes, like the mockup.
-    """
-
-    # Land dot pitch (landmask grid step); ocean grid is sparser.
     LAND_STEP_DEG = 3
     OCEAN_STEP_DEG = 6
-    # Dense land sampling step (degrees): 1.5° doubles the dot
-    # density in each direction vs the 3° mask, so continents are
-    # drawn with ~4x the dots at a much smaller radius.
     DENSE_STEP_DEG = 1.5
-    # Dot radius as a fraction of the globe radius (device-
-    # independent: the same ratio at any widget size). Max radius
-    # at the disc centre is RADIUS_FRAC * 1.3 * globe radius —
-    # ~1.5px at size 230, well under the ~2.7px dense-cell spacing,
-    # so dots never merge into blobs.
     LAND_RADIUS_FRAC = 0.011
     OCEAN_RADIUS_FRAC = 0.007
-    # Initial rotation: Atlantic / Africa-Europe-Asia facing the
-    # viewer (centre longitude ≈ +20°E), like the approved mockup
-    # — NOT the old -100° (Americas view on his laptop).
+    # Initial rotation: centre longitude +20°E (Africa/Europe/Asia
+    # facing the viewer, Pakistan marker visible on the right).
     INITIAL_ROTATION_DEG = -20.0
+    # Smooth full animation: 0.16° every 33ms ≈ 4.8°/s, one full
+    # turn in ~75s — calm and planet-like, never a jumpy slideshow.
+    STEP_DEG = 0.16
+    TICK_MS = 33
+    TILT_DEG = -12.0
 
     _dense_land_cells: list[tuple[float, float]] | None = None
+    _texture = None            # PIL Image 1024x512, loaded once
+    _texture_tried = False
 
     def __init__(self, parent=None, size: int = 230):
         super().__init__(parent)
         self.setFixedSize(size, size)
         self._rotation_deg = self.INITIAL_ROTATION_DEG
         self._dots: list[dict] = []
+        self._phase = 0.0
+        self._mesh = None
+        self._mesh_size = 0
+        self._shade_pix: QPixmap | None = None
+        self._shade_size = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._advance)
-        self._timer.start(100)  # 0.8° per tick -> ~8°/s, slow
+        self._timer.start(self.TICK_MS)
 
+    # -- public API (unchanged) -------------------------------------------
     def set_size(self, size: int) -> None:
         """Responsive resize (kept square)."""
+        if size != self.width():
+            self._mesh = None
+            self._shade_pix = None
         self.setFixedSize(size, size)
         self.update()
 
@@ -576,35 +590,40 @@ class DottedGlobeWidget(QWidget):
     def rotation_deg(self) -> float:
         return self._rotation_deg
 
+    @property
+    def center_lon_deg(self) -> float:
+        """Longitude facing the viewer right now."""
+        return (-self._rotation_deg) % 360.0
+
     def _advance(self) -> None:
-        self._rotation_deg = (self._rotation_deg + 0.8) % 360.0
+        self._rotation_deg = (self._rotation_deg
+                              + self.STEP_DEG) % 360.0
+        self._phase += 0.05
         self.update()
 
     def _project(self, lat_deg: float, lon_deg: float,
                  radius: float) -> tuple[float, float, float] | None:
         """Orthographic projection with -12° tilt. Returns
-        (x, y, depth) in widget coords, or None behind the limb."""
+        (x, y, depth) in widget coords, or None behind the limb.
+        Screen y grows DOWN, so north (positive lat) is up."""
         rot = math.radians(self._rotation_deg)
-        tilt = math.radians(-12)
+        tilt = math.radians(self.TILT_DEG)
         ct, st = math.cos(tilt), math.sin(tilt)
         lat = math.radians(lat_deg)
         lon = math.radians(lon_deg) + rot
         ny = math.sin(lat)
         nz = math.cos(lat) * math.cos(lon)
         dx = math.cos(lat) * math.sin(lon)
-        dy = ny * ct - nz * st
+        # Rotate around the x-axis by the axial tilt.
+        dy_up = ny * ct - nz * st
         dz = ny * st + nz * ct
         if dz <= 0.0:
             return None
         cx = cy = self.width() / 2
-        return (cx + dx * radius, cy + dy * radius, dz)
+        return (cx + dx * radius, cy - dy_up * radius, dz)
 
     @classmethod
     def dense_land_cells(cls) -> list[tuple[float, float]]:
-        """Land cells sampled every 1.5° (nearest 3° mask cell), so
-        the continents are drawn with ~4x the dots of land_cells().
-        Computed once and cached — is_land() over the full grid
-        every paint would be far too slow."""
         if cls._dense_land_cells is None:
             from .landmask import LAT_MAX, LAT_MIN, is_land
             cells: list[tuple[float, float]] = []
@@ -620,117 +639,255 @@ class DottedGlobeWidget(QWidget):
         return cls._dense_land_cells
 
     def land_dot_radius_px(self, dz: float) -> float:
-        """Land dot radius in logical px at depth dz (1 = disc
-        centre, 0 = limb). Device-independent: divided by the
-        device pixel ratio, so a HiDPI/Windows-DPI screen renders
-        the same PHYSICAL dot size as the mockup, not a fatter one.
-        Max ≈ 1.5px at size 230."""
         radius = self.width() * 0.44
         dpr = max(1.0, float(self.devicePixelRatioF()))
         return radius * self.LAND_RADIUS_FRAC * (0.55 + 0.75 * dz) / dpr
 
     def land_dot_count(self) -> int:
-        """Land dots currently on the front hemisphere (for tests)."""
         radius = self.width() * 0.44
         return sum(1 for lat, lon in self.dense_land_cells()
                    if self._project(lat, lon, radius) is not None)
 
+    # -- realistic texture rendering --------------------------------------
+    @classmethod
+    def _load_texture(cls):
+        if cls._texture_tried:
+            return cls._texture
+        cls._texture_tried = True
+        try:
+            from PIL import Image
+            path = (Path(__file__).resolve().parent.parent.parent
+                    / "assets" / "earth-texture.jpg")
+            cls._texture = Image.open(path).convert("RGB").resize(
+                (1024, 512), Image.LANCZOS)
+        except Exception:
+            cls._texture = None
+        return cls._texture
+
+    def _build_mesh(self, size: int):
+        """PIL mesh: output disc grid -> equirect window coords.
+
+        The source window is 180° wide (512px) x full height; only
+        the window's left edge moves as the planet rotates, so the
+        mesh itself is built once per widget size."""
+        radius = size * 0.44
+        cx = cy = size / 2
+        tilt = math.radians(self.TILT_DEG)
+        ct, st = math.cos(tilt), math.sin(tilt)
+        cells = []
+        n = 40
+        x0, x1 = int(cx - radius), int(cx + radius)
+        y0, y1 = int(cy - radius), int(cy + radius)
+        for iy in range(n):
+            for ix in range(n):
+                tx0 = x0 + (x1 - x0) * ix // n
+                tx1 = x0 + (x1 - x0) * (ix + 1) // n
+                ty0 = y0 + (y1 - y0) * iy // n
+                ty1 = y0 + (y1 - y0) * (iy + 1) // n
+                quad = []
+                for px, py in ((tx0, ty0), (tx0, ty1),
+                               (tx1, ty1), (tx1, ty0)):
+                    dx = (px - cx) / radius
+                    dy = (py - cy) / radius      # down-positive
+                    d2 = dx * dx + dy * dy
+                    if d2 >= 0.998:
+                        s = math.sqrt(0.998 / d2)
+                        dx, dy, d2 = dx * s, dy * s, 0.998
+                    dz = math.sqrt(max(0.0, 1.0 - d2))
+                    ny = -dy * ct - dz * st      # north-up
+                    nz = dz * ct - dy * st
+                    lat = math.asin(max(-1.0, min(1.0, ny)))
+                    lon_off = math.degrees(math.atan2(dx, nz))
+                    quad += [(lon_off + 90.0) / 180.0 * 512.0,
+                             (0.5 - lat / math.pi) * 512.0]
+                cells.append(((tx0, ty0, tx1, ty1), tuple(quad)))
+        return cells
+
+    def _earth_pixmap(self, size: int) -> QPixmap | None:
+        tex = self._load_texture()
+        if tex is None:
+            return None
+        try:
+            from PIL import Image
+            from PyQt6.QtGui import QImage
+            if self._mesh is None or self._mesh_size != size:
+                self._mesh = self._build_mesh(size)
+                self._mesh_size = size
+            center_lon = -self._rotation_deg
+            left = int(((center_lon - 90.0 + 180.0) % 360.0)
+                       / 360.0 * 1024)
+            win = Image.new("RGB", (512, 512))
+            first = min(512, 1024 - left)
+            win.paste(tex.crop((left, 0, left + first, 512)), (0, 0))
+            if first < 512:
+                win.paste(tex.crop((0, 0, 512 - first, 512)),
+                          (first, 0))
+            frame = win.transform((size, size), Image.MESH,
+                                  self._mesh, Image.BILINEAR)
+            qimg = QImage(frame.tobytes("raw", "RGB"), size, size,
+                          size * 3, QImage.Format.Format_RGB888)
+            return QPixmap.fromImage(qimg.copy())
+        except Exception:
+            return None
+
+    def _shading_pixmap(self, size: int) -> QPixmap:
+        """Day-side light, terminator + limb darkening, specular
+        sheen — painted once per size, composited every frame."""
+        if self._shade_pix is not None and self._shade_size == size:
+            return self._shade_pix
+        pix = QPixmap(size, size)
+        pix.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        cx = cy = size / 2
+        radius = size * 0.44
+        # Clip to the disc so shading never spills outside.
+        from PyQt6.QtGui import QPainterPath as _PP
+        clip = _PP()
+        clip.addEllipse(QRectF(cx - radius, cy - radius,
+                               2 * radius, 2 * radius))
+        p.setClipPath(clip)
+        # Sun from upper-left: bright there, night falloff lower-right.
+        light = QRadialGradient(cx - radius * 0.55,
+                                cy - radius * 0.55, radius * 2.1)
+        light.setColorAt(0.0, QColor(255, 255, 255, 46))
+        light.setColorAt(0.45, QColor(255, 255, 255, 0))
+        light.setColorAt(0.78, QColor(2, 6, 18, 66))
+        light.setColorAt(1.0, QColor(1, 3, 12, 168))
+        p.setBrush(QBrush(light))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(QRectF(cx - radius, cy - radius,
+                             2 * radius, 2 * radius))
+        # Specular ocean sheen.
+        spec = QRadialGradient(cx - radius * 0.42,
+                               cy - radius * 0.48, radius * 0.55)
+        spec.setColorAt(0.0, QColor(190, 230, 255, 52))
+        spec.setColorAt(1.0, QColor(190, 230, 255, 0))
+        p.setBrush(QBrush(spec))
+        p.drawEllipse(QRectF(cx - radius, cy - radius,
+                             2 * radius, 2 * radius))
+        p.setClipping(False)
+        # Atmosphere rim: crisp cyan edge + outer glow ring.
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(96, 200, 255, 150), 1.4))
+        p.drawEllipse(QRectF(cx - radius, cy - radius,
+                             2 * radius, 2 * radius))
+        p.setPen(QPen(QColor(56, 160, 255, 46), 5))
+        p.drawEllipse(QRectF(cx - radius - 2.5, cy - radius - 2.5,
+                             2 * radius + 5, 2 * radius + 5))
+        p.end()
+        self._shade_pix = pix
+        self._shade_size = size
+        return pix
+
     def paintEvent(self, _event) -> None:
-        from .landmask import is_land
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         size = self.width()
         cx = cy = size / 2
         radius = size * 0.44
-        # Atmosphere glow.
-        glow = QRadialGradient(cx, cy, radius * 1.3)
-        glow.setColorAt(0.0, QColor(34, 211, 238, 85))
-        glow.setColorAt(0.6, QColor(34, 211, 238, 28))
-        glow.setColorAt(1.0, QColor(34, 211, 238, 0))
+        # Atmosphere glow behind the planet.
+        glow = QRadialGradient(cx, cy, radius * 1.32)
+        glow.setColorAt(0.0, QColor(56, 150, 255, 66))
+        glow.setColorAt(0.62, QColor(56, 150, 255, 24))
+        glow.setColorAt(1.0, QColor(56, 150, 255, 0))
         p.setBrush(QBrush(glow))
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(int(cx - radius * 1.3), int(cy - radius * 1.3),
-                      int(2 * radius * 1.3), int(2 * radius * 1.3))
-        # 3D sphere shading: light from the upper left, dark limb —
-        # without it the globe reads flat (v2 looked flat on a real
-        # screen). Drawn UNDER the dots.
-        shade = QRadialGradient(cx - radius * 0.35, cy - radius * 0.35,
-                                radius * 1.15)
-        shade.setColorAt(0.0, QColor(22, 64, 82, 255))
-        shade.setColorAt(0.55, QColor(11, 34, 48, 255))
-        shade.setColorAt(1.0, QColor(5, 9, 13, 255))
-        p.setBrush(QBrush(shade))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(int(cx - radius), int(cy - radius),
-                      int(2 * radius), int(2 * radius))
-        # Faint sphere outline.
-        p.setPen(QPen(QColor(34, 211, 238, 90), 1))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(int(cx - radius), int(cy - radius),
-                      int(2 * radius), int(2 * radius))
-        # Ocean dots (sphere feel, every 6° — denser than v2's 12°).
-        for lat_d in range(-72, 73, self.OCEAN_STEP_DEG):
-            for lon_d in range(0, 360, self.OCEAN_STEP_DEG):
-                if is_land(lat_d, lon_d):
-                    continue
-                proj = self._project(lat_d, lon_d, radius)
-                if proj is None:
-                    continue
-                sx, sy, dz = proj
-                alpha = int(16 + 26 * dz)
-                r = radius * self.OCEAN_RADIUS_FRAC * (0.5 + 0.7 * dz) \
-                    / max(1.0, float(self.devicePixelRatioF()))
-                p.setBrush(QBrush(QColor(34, 211, 238, alpha)))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.drawEllipse(int(sx - r), int(sy - r),
-                              int(2 * r), int(2 * r))
-        # Dense land dots (sampled every 1.5°): the continents.
-        # Front dots bright, limb dots faint — but SMALL (radius
-        # well under the 1.5° cell spacing) and LIGHTER than v4, so
-        # they read as fine dotted continents, never solid blobs.
-        for lat_d, lon_d in self.dense_land_cells():
-            proj = self._project(lat_d, lon_d, radius)
-            if proj is None:
+        p.drawEllipse(QRectF(cx - radius * 1.32, cy - radius * 1.32,
+                             2 * radius * 1.32, 2 * radius * 1.32))
+        # Twinkling stars (deterministic golden-angle field).
+        for i in range(42):
+            a = i * 2.39996
+            rr = radius * (1.06 + 0.30 * ((i * 37 % 100) / 100.0))
+            sx, sy = cx + math.cos(a) * rr, cy + math.sin(a) * rr * 0.94
+            if not (2 <= sx <= size - 2 and 2 <= sy <= size - 2):
                 continue
-            sx, sy, dz = proj
-            alpha = int(70 + 130 * dz)
-            r = self.land_dot_radius_px(dz)
-            p.setBrush(QBrush(QColor(34, 211, 238, alpha)))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.drawEllipse(int(sx - r), int(sy - r),
-                          int(2 * r), int(2 * r))
-        # Pakistan marker (mockup v7): a bright glow + white core
-        # at lat 25, lon 67 — home, on the globe.
-        _mk = self._project(25, 67, radius)
-        if _mk is not None:
-            mx, my, _mz = _mk
-            mg = QRadialGradient(mx, my, 26)
-            mg.setColorAt(0.0, QColor(160, 235, 255, 242))
-            mg.setColorAt(0.35, QColor(53, 211, 238, 128))
+            tw = 0.5 + 0.5 * math.sin(self._phase * 2.0 + i * 1.7)
+            p.setBrush(QBrush(QColor(190, 225, 255,
+                                     int(36 + 110 * tw))))
+            r = 0.7 + 0.7 * tw
+            p.drawEllipse(QRectF(sx - r, sy - r, 2 * r, 2 * r))
+        # The planet itself.
+        earth = self._earth_pixmap(size)
+        if earth is not None:
+            from PyQt6.QtGui import QPainterPath as _PP
+            clip = _PP()
+            clip.addEllipse(QRectF(cx - radius, cy - radius,
+                                   2 * radius, 2 * radius))
+            p.save()
+            p.setClipPath(clip)
+            p.drawPixmap(0, 0, earth)
+            p.restore()
+            p.drawPixmap(0, 0, self._shading_pixmap(size))
+        else:
+            # Fallback (no Pillow/texture): shaded sphere, honest.
+            shade = QRadialGradient(cx - radius * 0.35,
+                                    cy - radius * 0.35, radius * 1.15)
+            shade.setColorAt(0.0, QColor(38, 90, 130))
+            shade.setColorAt(1.0, QColor(8, 18, 32))
+            p.setBrush(QBrush(shade))
+            p.drawEllipse(QRectF(cx - radius, cy - radius,
+                                 2 * radius, 2 * radius))
+        # Faint graticule every 30° — professional chart feel.
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for lat_d in (-60, -30, 0, 30, 60):
+            pts = [self._project(lat_d, lon_d, radius)
+                   for lon_d in range(-180, 181, 4)]
+            self._draw_polyline(p, pts, QColor(140, 220, 255, 34))
+        for lon_d in range(-180, 180, 30):
+            pts = [self._project(lat_d, lon_d, radius)
+                   for lat_d in range(-84, 85, 4)]
+            self._draw_polyline(p, pts, QColor(140, 220, 255, 26))
+        # Pakistan home marker (lat 25, lon 67), pulsing.
+        mk = self._project(25, 67, radius)
+        if mk is not None:
+            mx, my, _mz = mk
+            pulse = 0.62 + 0.38 * math.sin(self._phase * 3.2)
+            mg = QRadialGradient(mx, my, 24)
+            mg.setColorAt(0.0, QColor(180, 240, 255,
+                                      int(200 * pulse) + 40))
+            mg.setColorAt(0.35, QColor(53, 211, 238, 110))
             mg.setColorAt(1.0, QColor(53, 211, 238, 0))
             p.setBrush(QBrush(mg))
             p.setPen(Qt.PenStyle.NoPen)
-            p.drawEllipse(int(mx - 26), int(my - 26), 52, 52)
-            p.setBrush(QBrush(QColor(223, 246, 255)))
-            p.drawEllipse(int(mx - 4), int(my - 4), 8, 8)
+            p.drawEllipse(QRectF(mx - 24, my - 24, 48, 48))
+            p.setBrush(QBrush(QColor(240, 252, 255)))
+            p.drawEllipse(QRectF(mx - 3.5, my - 3.5, 7, 7))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(160, 235, 255,
+                                  int(120 + 100 * pulse)), 1.4))
+            ring = 7 + 5 * pulse
+            p.drawEllipse(QRectF(mx - ring, my - ring,
+                                 2 * ring, 2 * ring))
         # Research dots (front hemisphere only, pulsing).
-        if self._dots:
-            import time as _time
-            now = _time.time()
-            for i, d in enumerate(self._dots):
-                proj = self._project(d.get("lat", 0), d.get("lon", 0),
-                                     radius)
-                if proj is None:
-                    continue
-                sx, sy, _dz = proj
-                pulse = 0.62 + 0.38 * math.sin(now * 2.2 + i * 1.7)
-                p.setBrush(QBrush(QColor(34, 211, 238, int(55 * pulse))))
-                p.drawEllipse(int(sx - radius * 0.07),
-                              int(sy - radius * 0.07),
-                              int(radius * 0.14), int(radius * 0.14))
-                p.setBrush(QBrush(QColor(255, 255, 255,
-                                         int(140 + 115 * pulse))))
-                p.drawEllipse(int(sx - 3), int(sy - 3), 6, 6)
+        for i, d in enumerate(self._dots):
+            proj = self._project(d.get("lat", 0), d.get("lon", 0),
+                                 radius)
+            if proj is None:
+                continue
+            sx, sy, _dz = proj
+            pulse = 0.62 + 0.38 * math.sin(self._phase * 3.0 + i * 1.7)
+            p.setBrush(QBrush(QColor(34, 211, 238, int(60 * pulse))))
+            p.setPen(Qt.PenStyle.NoPen)
+            rr = radius * 0.07
+            p.drawEllipse(QRectF(sx - rr, sy - rr, 2 * rr, 2 * rr))
+            p.setBrush(QBrush(QColor(255, 255, 255,
+                                     int(150 + 105 * pulse))))
+            p.drawEllipse(QRectF(sx - 3, sy - 3, 6, 6))
+
+    @staticmethod
+    def _draw_polyline(p, pts, color) -> None:
+        p.setPen(QPen(color, 1))
+        prev = None
+        for pt in pts:
+            if pt is None:
+                prev = None
+                continue
+            if prev is not None:
+                p.drawLine(QPointF(prev[0], prev[1]),
+                           QPointF(pt[0], pt[1]))
+            prev = pt
 
 
 # ── EtherealFigure (Stonic centre — approved generated character) ─────────
@@ -1239,3 +1396,249 @@ class RobotIconWidget(QWidget):
         p.setPen(QPen(QColor(138, 148, 166, 200), 1.5))
         for dx in (-6, 0, 6):
             p.drawLine(int(cx + dx), int(cy + 4), int(cx + dx), int(cy + 8))
+
+
+# ── TraceNodesWidget (Day 22, Kalmex visual andaaz, own code) ─────────────
+
+class TraceNodesWidget(QWidget):
+    """Step-by-step trace board: dark visualization, glowing
+    nodes, connecting line, red fail state. Steps asal trace se
+    aate hain — jo qadam hua wohi dikhta hai."""
+
+    ROW_H = 44
+
+    def __init__(self, row: dict, parent=None):
+        super().__init__(parent)
+        self._row = row or {}
+        self._steps = self._row.get("steps", [])
+        self.setMinimumHeight(64 + self.ROW_H * max(1, len(self._steps)))
+        self.setMinimumWidth(320)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        # Dark visualization panel.
+        p.setPen(QPen(QColor(34, 211, 238, 90), 1))
+        p.setBrush(QBrush(QColor(8, 14, 22, 235)))
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 12, 12)
+        # Header.
+        p.setPen(QColor(255, 255, 255))
+        p.setFont(display_font(12))
+        title = f"Trace {self._row.get('id', '')} — jawab kaise bana"
+        p.drawText(QRectF(16, 10, w - 32, 22),
+                   Qt.AlignmentFlag.AlignLeft, title)
+        p.setPen(QColor(156, 163, 175))
+        p.setFont(display_font(9))
+        sub = (f"\"{self._row.get('question', '')[:70]}\" · "
+               f"{self._row.get('duration_ms', 0)}ms · "
+               f"{self._row.get('outcome', '')}"
+               + (" · fallback hua"
+                  if self._row.get("fallback_used") else ""))
+        p.drawText(QRectF(16, 32, w - 32, 18),
+                   Qt.AlignmentFlag.AlignLeft, sub)
+        # Connecting line + glowing nodes.
+        x = 30
+        y0 = 64 + self.ROW_H // 2
+        if len(self._steps) > 1:
+            p.setPen(QPen(QColor(34, 211, 238, 110), 2))
+            p.drawLine(x, y0, x,
+                       y0 + self.ROW_H * (len(self._steps) - 1))
+        for i, s in enumerate(self._steps):
+            cy = y0 + i * self.ROW_H
+            failed = s.get("status") == "failed"
+            running = s.get("status") == "running"
+            core = (QColor(239, 68, 68) if failed else
+                    QColor(250, 204, 21) if running else
+                    QColor(34, 211, 238))
+            # Glow halo, then core node.
+            for r, alpha in ((16, 40), (11, 80)):
+                glow = QColor(core)
+                glow.setAlpha(alpha)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(glow))
+                p.drawEllipse(QPointF(x, cy), r, r)
+            p.setBrush(QBrush(core))
+            p.drawEllipse(QPointF(x, cy), 6, 6)
+            p.setBrush(QBrush(QColor(255, 255, 255, 220)))
+            p.drawEllipse(QPointF(x, cy), 2.2, 2.2)
+            # Label + detail/model + timing.
+            p.setPen(QColor(239, 68, 68) if failed
+                     else QColor(255, 255, 255))
+            p.setFont(display_font(11))
+            label = s.get("label", "")
+            p.drawText(QRectF(x + 24, cy - 16, w - x - 90, 20),
+                       Qt.AlignmentFlag.AlignLeft, label)
+            detail = s.get("detail", "")
+            if s.get("model"):
+                detail = (f"[{s['model']}] " + detail).strip()
+            if detail:
+                p.setPen(QColor(156, 163, 175))
+                p.setFont(display_font(9))
+                p.drawText(QRectF(x + 24, cy + 2, w - x - 90, 18),
+                           Qt.AlignmentFlag.AlignLeft, detail[:80])
+            p.setPen(QColor(156, 163, 175))
+            p.setFont(display_font(9))
+            p.drawText(QRectF(w - 76, cy - 9, 60, 18),
+                       Qt.AlignmentFlag.AlignRight,
+                       f"{s.get('at_ms', 0)}ms")
+        p.end()
+
+# ── TeamCardsWidget (Day 24, 7-agent team board, own code) ──────────────────
+
+class TeamCardsWidget(QWidget):
+    """Saat agents cards: naam, role, halat, akhri draft.
+    CEO faisla pending ho to approval gate saaf dikhta hai."""
+
+    CARD_H = 58
+
+    def __init__(self, data: dict, parent=None):
+        super().__init__(parent)
+        self._cards = (data or {}).get("cards", [])
+        self._pending = bool((data or {}).get("decision_pending"))
+        self.setMinimumHeight(64 + self.CARD_H * max(1, len(self._cards))
+                              + (30 if self._pending else 8))
+        self.setMinimumWidth(300)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        p.setPen(QPen(QColor(34, 211, 238, 90), 1))
+        p.setBrush(QBrush(QColor(8, 14, 22, 235)))
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 12, 12)
+        p.setPen(QColor(255, 255, 255))
+        p.setFont(display_font(12))
+        p.drawText(QRectF(16, 10, w - 32, 22),
+                   Qt.AlignmentFlag.AlignLeft,
+                   "7-Agent Team — boss Muhammad, AI sirf draft")
+        colors = {"faisla_chahiye": QColor(245, 158, 11),
+                  "working": QColor(56, 189, 248),
+                  "done": QColor(52, 211, 153),
+                  "intezar": QColor(156, 163, 175)}
+        labels = {"faisla_chahiye": "FAISLA CHAHIYE",
+                  "working": "KAAM KAR RAHA", "done": "DONE",
+                  "intezar": "INTEZAR"}
+        y = 44
+        for c in self._cards:
+            col = colors.get(c.get("state"), colors["intezar"])
+            p.setPen(QPen(QColor(255, 255, 255, 28), 1))
+            p.setBrush(QBrush(QColor(255, 255, 255, 10)))
+            p.drawRoundedRect(QRectF(12, y, w - 24, self.CARD_H - 8),
+                              8, 8)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(col))
+            p.drawEllipse(QPointF(28, y + 16), 5, 5)
+            p.setPen(QColor(255, 255, 255))
+            p.setFont(display_font(11))
+            p.drawText(QRectF(42, y + 4, w - 175, 20),
+                       Qt.AlignmentFlag.AlignLeft,
+                       f"{c.get('name','')} — "
+                       f"{str(c.get('role',''))[:24]}")
+            p.setPen(col)
+            p.setFont(display_font(9))
+            p.drawText(QRectF(w - 150, y + 6, 132, 18),
+                       Qt.AlignmentFlag.AlignRight,
+                       labels.get(c.get("state"), ""))
+            p.setPen(QColor(156, 163, 175))
+            p.setFont(display_font(9))
+            p.drawText(QRectF(42, y + 26, w - 60, 18),
+                       Qt.AlignmentFlag.AlignLeft,
+                       str(c.get("summary", ""))[:78])
+            y += self.CARD_H
+        if self._pending:
+            p.setPen(QColor(245, 158, 11))
+            p.setFont(display_font(10))
+            p.drawText(QRectF(16, y + 2, w - 32, 22),
+                       Qt.AlignmentFlag.AlignLeft,
+                       "Approval gate: 'team approve' / 'team reject'"
+                       " — baghair faisle kuch aage nahi")
+        p.end()
+
+
+class HomeDashboardWidget(QWidget):
+    """Home screen board (Day 25): greeting, urgent strip,
+    focus, agenda aur background activity ek nazar mein."""
+
+    def __init__(self, data: dict, parent=None):
+        super().__init__(parent)
+        self._d = data or {}
+        rows = (len(self._d.get("focus", []))
+                + len(self._d.get("agenda", []))
+                + len(self._d.get("activity", [])))
+        self.setMinimumHeight(150 + 20 * max(3, rows)
+                              + (24 if self._d.get(
+                                  "team_decision_pending") else 0))
+        self.setMinimumWidth(320)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        d = self._d
+        p.setPen(QPen(QColor(34, 211, 238, 90), 1))
+        p.setBrush(QBrush(QColor(8, 14, 22, 235)))
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 12, 12)
+        p.setPen(QColor(255, 255, 255))
+        p.setFont(display_font(15))
+        p.drawText(QRectF(16, 10, w - 32, 26),
+                   Qt.AlignmentFlag.AlignLeft,
+                   f"{d.get('greeting', 'Salaam')} — Nova Home")
+        p.setPen(QColor(156, 163, 175))
+        p.setFont(display_font(10))
+        p.drawText(QRectF(16, 38, w - 32, 18),
+                   Qt.AlignmentFlag.AlignLeft,
+                   str(d.get("date_line", "")))
+        y = 62
+        urgent = int(d.get("urgent", 0) or 0)
+        col = (QColor(248, 113, 113) if urgent
+               else QColor(52, 211, 153))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(col))
+        p.drawEllipse(QPointF(22, y + 8), 5, 5)
+        p.setPen(col)
+        p.setFont(display_font(11))
+        p.drawText(QRectF(34, y, w - 50, 20),
+                   Qt.AlignmentFlag.AlignLeft,
+                   (f"Urgent {urgent} — pehle ye dekhein"
+                    if urgent else "Urgent kuch nahi — din saaf"))
+        y += 26
+        if d.get("team_decision_pending"):
+            p.setPen(QColor(245, 158, 11))
+            p.setFont(display_font(10))
+            p.drawText(QRectF(16, y, w - 32, 18),
+                       Qt.AlignmentFlag.AlignLeft,
+                       "Team faisla pending — 'team dikhao'")
+            y += 22
+
+        def section(title, lines):
+            nonlocal y
+            p.setPen(QColor(34, 211, 238))
+            p.setFont(display_font(10))
+            p.drawText(QRectF(16, y, w - 32, 18),
+                       Qt.AlignmentFlag.AlignLeft, title)
+            y += 19
+            p.setPen(QColor(229, 231, 235))
+            p.setFont(display_font(10))
+            if not lines:
+                p.setPen(QColor(156, 163, 175))
+                p.drawText(QRectF(28, y, w - 44, 18),
+                           Qt.AlignmentFlag.AlignLeft, "khaali hai")
+                y += 19
+            for line in lines:
+                p.drawText(QRectF(28, y, w - 44, 18),
+                           Qt.AlignmentFlag.AlignLeft,
+                           str(line)[:82])
+                y += 19
+            y += 5
+
+        section("AAJ KA FOCUS",
+                [f"{i}. {f.get('title')} — {f.get('why')}"
+                 for i, f in enumerate(d.get("focus", []), 1)])
+        section("AGENDA",
+                [f"{a.get('when')} — {a.get('title')}"
+                 for a in d.get("agenda", [])])
+        section("BACKGROUND MEIN CHAL RAHA HAI",
+                [f"{a.get('label')} — {a.get('detail')}"
+                 for a in d.get("activity", [])])
+        p.end()

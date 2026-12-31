@@ -99,10 +99,12 @@ class TestLandmaskGlobe(unittest.TestCase):
         globe.set_rotation(-100)
         self.assertGreater(globe.land_dot_count(), 150,
                            "globe must be dense with continent dots")
-        # Slow rotation: ~8°/s, not the old 15°/s.
+        # Smooth realistic rotation: small step at ~30fps
+        # (2026-12-23 textured Earth, ~4.8°/s full animation).
         before = globe.rotation_deg
         globe._advance()
-        self.assertAlmostEqual((globe.rotation_deg - before) % 360, 0.8)
+        self.assertAlmostEqual((globe.rotation_deg - before) % 360,
+                               DottedGlobeWidget.STEP_DEG)
 
 
 class TestFacelessFigure(unittest.TestCase):
@@ -339,15 +341,14 @@ class TestResponsiveNarrow(unittest.TestCase):
         width = self.window.left_heading.fontMetrics().horizontalAdvance(
             self.window.left_heading.text())
         self.assertLessEqual(width, self.window.left_heading.width())
-        # Narrow rows hide their secondary bits instead of
-        # squeezing: hub tabs + suggestions + right expand go away,
-        # the hub keeps its graphic + question, the right panel
-        # keeps VOICE/NOTES + call + new chat.
-        self.assertFalse(self.window.hub_tabs.isVisible())
-        self.assertFalse(self.window.hub_state.isVisible())
-        self.assertTrue(all(not b.isVisible()
+        # Gesture/hub responsive (2026-12-23): hub tabs +
+        # suggestions stay reachable at narrow widths (compact),
+        # no fullscreen button exists any more, and the hub
+        # stacks instead of squeezing.
+        self.assertTrue(self.window.hub_tabs.isVisible())
+        self.assertTrue(all(b.isVisible()
                             for b in self.window.hub_suggestions))
-        self.assertFalse(self.window._right_expand.isVisible())
+        self.assertFalse(hasattr(self.window, "_right_expand"))
         # The hub stacks at narrow widths (graphic on top, text
         # below) instead of squeezing the text column to ~90px.
         self.assertTrue(self.window._hub_stacked)
@@ -357,11 +358,9 @@ class TestResponsiveNarrow(unittest.TestCase):
         for sa in self.window.left_panel.findChildren(QScrollArea):
             self.assertLessEqual(sa.widget().width(),
                                  sa.viewport().width() + 1)
-        # Back to normal restores the full layout (v6: at 1280px
-        # the right panel is only 260px, so the fullscreen button
-        # stays hidden there — restore at 1920x1080 instead, where
-        # the panel is 592px and everything returns; v7 left panel
-        # is 360px at 1920).
+        # Back to normal restores the full layout at 1920x1080
+        # (left panel 360px; no fullscreen button any more,
+        # 2026-12-23).
         self.window.resize(1920, 1080)
         _app().processEvents()
         self.assertEqual(self.window.left_panel.width(), 360)
@@ -369,7 +368,6 @@ class TestResponsiveNarrow(unittest.TestCase):
         self.assertTrue(self.window.hub_tabs.isVisible())
         self.assertTrue(all(b.isVisible()
                             for b in self.window.hub_suggestions))
-        self.assertTrue(self.window._right_expand.isVisible())
         self.assertFalse(self.window._hub_stacked)
 
 

@@ -193,7 +193,9 @@ class CallDialog(QDialog):
         lay.addLayout(speak_row)
         # Controls: Start / Mute / End.
         ctl = QHBoxLayout()
-        self.start_btn = QPushButton("▶  Start call")
+        self.start_btn = QPushButton("Start call")
+        from .icons import icon as _icon
+        self.start_btn.setIcon(_icon("play", STONIC_CYAN, 15))
         self.start_btn.setFont(display_font(12, 700))
         self.start_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.start_btn.setStyleSheet(

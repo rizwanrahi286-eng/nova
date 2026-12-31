@@ -1018,7 +1018,7 @@ class AuthWindow(QMainWindow):
                   "It is saved <b>encrypted on this device</b> — never "
                   "sent anywhere else.")
         self._key = self._field("AIza…", password=True)
-        self._key.setFont(QFont("JetBrains Mono", 14))
+        self._key.setFont(mono_font(14))
         paste = QPushButton("Paste")
         paste.setCursor(Qt.CursorShape.PointingHandCursor)
         paste.setFixedHeight(FIELD_HEIGHT)

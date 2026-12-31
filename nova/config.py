@@ -23,6 +23,9 @@ DEFAULTS: dict = {
         "country": "",
         "about": "",
         "language": "auto",          # auto | en | roman_urdu | sindhi
+        "personality": "ceo",  # butler | dost | ceo | assistant | mentor
+                               # default CEO (Muhammad verdict 2026-12-30)
+        "assistant_name": "Nova",    # Persona Hub naam (Day 21)
         "timezone": "",              # auto-detected at first run
     },
     "voice": {
@@ -33,6 +36,7 @@ DEFAULTS: dict = {
         "live_voice": "Aoede",       # Gemini Live voice (female)
         "speed": 1.0,
         "voice_replies": True,
+        "reply_mode": "always",      # always | voice_only | off (Day 21)
         "hands_free": True,          # DEFAULT (2026-12-08 order):
                                      # always listening, no button
                                      # needed. False: push-to-talk
@@ -47,7 +51,10 @@ DEFAULTS: dict = {
         "phrase": "hey nova",
     },
     "awareness": {
-        "enabled": True,             # top-bar Awareness toggle
+        "enabled": True,             # top-bar Awareness toggle:
+                                     # real context watch (local);
+                                     # OFF = privacy, context cleared
+        "check_seconds": 30,         # active-window title watch tick
     },
     "camera": {
         "enabled": False,            # camera is OFF by default; Nova
@@ -73,6 +80,17 @@ DEFAULTS: dict = {
         "daily_brief": True,
         "task_reminders": True,
         "headline_alerts": False,
+    },
+    "updates": {
+        "auto_check": True,       # sirf fresh open par GitHub
+                                  # release check; prompt kaam
+                                  # shuru hone se pehle, running
+                                  # session mein kabhi nahi;
+                                  # download/apply sirf user ke
+                                  # Update dabane se, data preserve
+        "skipped_version": "",    # Skip kiya hua version — ye
+                                  # dobara nahi dikhta; is se naya
+                                  # version aaye to tab prompt aata hai
     },
     "startup": {
         "launch_on_boot": False,

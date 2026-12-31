@@ -137,7 +137,58 @@ class AccountStore:
             return {}
         return {k: data.get(k, "") for k in
                 ("first_name", "last_name", "country", "email", "about",
-                 "language", "timezone")}
+                 "language", "timezone", "created", "cloud")}
+
+    def update_profile(self, first_name: str, last_name: str,
+                       country: str, about: str,
+                       language: str = "auto",
+                       timezone: str = "") -> dict:
+        """Edit-profile (Settings -> Profile, 2026-12-23).
+
+        Updates the display profile fields only. Email is the login
+        identity and is deliberately NOT editable here (changing it
+        would silently break log-in + password reset); the password
+        hash/salt and reset state are untouched. Returns the new
+        profile. Raises ValueError with a plain message on invalid
+        input — nothing is written then."""
+        if not self.exists():
+            raise ValueError("No account exists yet — sign up first.")
+        errors = []
+        if not (first_name or "").strip():
+            errors.append("First name is required.")
+        if not (last_name or "").strip():
+            errors.append("Last name is required.")
+        if not (country or "").strip():
+            errors.append("Country is required.")
+        if not (about or "").strip():
+            errors.append("About is required.")
+        if errors:
+            raise ValueError(" ".join(errors))
+        data = self._read()
+        data.update({
+            "first_name": first_name.strip(),
+            "last_name": last_name.strip(),
+            "country": country.strip(),
+            "about": about.strip(),
+            "language": language or "auto",
+            "timezone": timezone.strip(),
+        })
+        self._write(data)
+        return self.profile()
+
+    def change_password(self, current_password: str,
+                        new_password: str) -> None:
+        """Settings -> Profile password change: current password must
+        match exactly, new one >= 8 chars. Raises ValueError plainly
+        otherwise; nothing changes on failure."""
+        if not self.exists():
+            raise ValueError("No account exists yet — sign up first.")
+        data = self._read()
+        if not _password_matches(current_password or "", data):
+            raise ValueError("Current password is incorrect.")
+        if len(new_password or "") < 8:
+            raise ValueError("New password must be at least 8 characters.")
+        self.set_password(new_password)
 
     # -- sign-up / log-in ---------------------------------------------------
     def create(self, first_name: str, last_name: str, email: str,

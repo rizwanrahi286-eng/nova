@@ -47,6 +47,7 @@ import threading
 import time
 
 from . import language
+from .awareness import AwarenessEngine
 from .config import Config
 from .core.brain import Brain
 from .core.daily import DailyEngine
@@ -77,10 +78,12 @@ CAPABILITIES_MESSAGE = (
     "• Context Engine — yaad + aaj ka focus har jawab mein khud use karoon ga, 'Nova check-in' bolein\n"
     "• Wake Word — 'Hey Nova' keh kar bulayein; 'quiet mode on' par sirf bulane par jawab doon ga\n"
     "• Safety Guard — sensitive kaam (bhejna/delete/payment) pehle aapki approval, Esc do dafa = stop, 'nova timeline' par audit log\n"
-    "• Computer Control — demo desktop par annotated steps mein click/type + verify, 'demo desktop kholo' bolein (asli computer aapki OK ke baad)\n"
+    "• Computer Control — asli computer par kaam: 'browser kholo', 'brave mein search karo', app/file kholna, type/click; pehle se khula ho to samne lata hoon; bhejna/delete/payment pehle approval\n"
+    "• Awareness — kaam ka context dekh kar khud madad suggest, top-bar toggle OFF = privacy (context clear)\n"
     "• Wave Flow — dashboard ke peeche navy/cyan lehren jo meri halat ke saath chalti hain, 'wave flow off' par ruk jati hain\n"
     "• Task Chains — aik goal kai apps mein: note likho, hisaab karo, mail bhej do; 'task chain chalao' bolein, bhejne se pehle approval loon ga\n"
     "• Routines — roz/weekday scheduled kaam khud chale: 'routine banao: roz subah 9 baje pulse check-in' bolein, miss slot catch-up aik dafa, bhejne se pehle approval phir bhi\n"
+    "• Routine Mashware — records dekh kar evidence ke saath mashware: 'routine mashwara' bolein, suggest-only, accept par sirf safe routine banti hai\n"
     "• System Control — apps, files aur settings, aapke ek kehne par\n"
     "• Websites aur Social Media — check karna aur manage karna.\n"
     "Bas bolein ya likhein — main hazir hoon."
@@ -103,6 +106,18 @@ PERSONALITIES = {
                     "who also gets things done."),
     "custom": ("You are Nova, speaking as the custom character the "
                "user described."),
+    # Day 21 Persona Hub styles (Hermes study, own wording):
+    "butler": ("You are Nova, a courteous butler. Address the user "
+               "respectfully, keep reports short and precise — "
+               "what is done, what is verified, what is left — "
+               "and never send or commit anything without the "
+               "user's yes."),
+    "dost": ("You are Nova, the user's close friend. Be warm, "
+             "relaxed and encouraging, like a friend who also "
+             "gets things done."),
+    "ceo": ("You are Nova, acting as a CEO/manager. Lead with "
+            "numbers and status, then the decision, then the "
+            "next step. Flag problems frankly, no filler."),
 }
 
 
@@ -143,6 +158,20 @@ class Agent:
         # Wave Flow (Day 7): GUI sets this to start/stop the
         # dashboard wave animation live on 'wave flow on/off'.
         self.on_wave_flow_changed = None
+        # Trace View (Day 22): GUI sets this to show the glowing
+        # nodes board when the user asks "trace dikhao".
+        self.on_trace = None
+        # 7-Agent Team Board (Day 24): GUI cards board.
+        self.on_team = None
+        # Home Dashboard (Day 25): GUI home screen board.
+        self.on_home = None
+        self._trace = None
+        # Awareness (2026-12-21): real context-watch engine behind
+        # the top-bar pill. ON = local context signals + throttled
+        # suggestions; OFF = privacy, context cleared, no recording.
+        self.awareness = AwarenessEngine(enabled=bool(
+            self.config.get("awareness", "enabled", default=True)))
+        self.on_awareness_changed = None
 
     # -- model ---------------------------------------------------------------
     def model(self) -> GeminiText | None:
@@ -164,12 +193,50 @@ class Agent:
             self._model = None
         return self._model
 
+    def _generate_with_fallback(self, prompt: str,
+                                system: str = "") -> str:
+        """Trace View (Day 22): pehla model fail ho to dusra model
+        khud sambhale — red qadam + fallback qadam trace mein
+        saaf record, chhupa kuch nahi."""
+        from .gemini_client import FALLBACK_TEXT_MODEL
+        model = self.model()
+        assert model is not None
+        trace = self._trace
+        try:
+            answer = model.generate(prompt, system=system)
+            if trace is not None:
+                trace.step("model", "Model ne jawab diya",
+                           model=model.model)
+            return answer
+        except GeminiError as exc:
+            if trace is not None:
+                trace.step("model", "Pehla model jawab nahi de saka",
+                           detail=str(exc)[:160], status="failed",
+                           model=model.model)
+            self._log(f"Gemini error: {exc} — fallback model")
+            fallback = GeminiText(model.api_key,
+                                  model=FALLBACK_TEXT_MODEL)
+            try:
+                answer = fallback.generate(prompt, system=system)
+            except GeminiError:
+                if trace is not None:
+                    trace.step("fallback",
+                               "Fallback model bhi jawab nahi de saka",
+                               status="failed",
+                               model=FALLBACK_TEXT_MODEL)
+                raise
+            if trace is not None:
+                trace.step("fallback",
+                           "Dusre model ne kaam sambhala",
+                           model=FALLBACK_TEXT_MODEL)
+            return answer
+
     def model_text(self, prompt: str) -> str | None:
         model = self.model()
         if model is None:
             return None
         try:
-            return model.generate(prompt)
+            return self._generate_with_fallback(prompt)
         except GeminiError as exc:
             self._log(f"Gemini error: {exc}")
             return None
@@ -199,6 +266,13 @@ class Agent:
                 "model": self.model_text, "model_json": self.model_json,
                 "agent": self}
 
+    def set_awareness(self, on: bool) -> str:
+        on = bool(on)
+        self.config.set("awareness", "enabled", value=on)
+        msg = self.awareness.set_enabled(on)
+        self._log("Awareness on" if on else "Awareness off (privacy)")
+        return msg
+
     # -- language ----------------------------------------------------------------
     def detect_language(self, text: str) -> str:
         lang, confidence = language.detect(text)
@@ -217,9 +291,17 @@ class Agent:
             except Exception:
                 pass
 
-    def _say(self, text: str, lang: str) -> None:
-        """Speak (via the GUI/TTS) AND type in the chat at the same time."""
+    def _say(self, text: str, lang: str,
+             source: str = "chat") -> None:
+        """Type in chat; speak per Persona Hub voice reply mode
+        (always | voice_only | off, Day 21)."""
         self._chat("nova", text, "speaking — typed as spoken")
+        try:
+            from .plugins import persona_hub as _ph
+            if not _ph.should_speak(self.session_memory(), source):
+                return
+        except Exception:
+            pass
         if self.on_say:
             try:
                 self.on_say(text, lang)
@@ -301,8 +383,13 @@ class Agent:
         else:
             self._chat("user", text, "typed")
         self._state("thinking")
+        _sug = None
+        if "awareness" not in text.lower():
+            _sug = self.awareness.observe(source, text)
         try:
             reply = self._answer(text, lang)
+            if _sug is not None and _sug.strong:
+                reply = (reply + "\n\n💡 Awareness: " + _sug.text)
         except Exception as exc:
             # A reply must NEVER die silently: the old bug was a
             # thread dying here with no reply at all (user sees their
@@ -313,7 +400,7 @@ class Agent:
                      "Settings mein Gemini key check karein.")
             self._state("error")
         self._state("speaking")
-        self._say(reply, lang)
+        self._say(reply, lang, source=source)
         self._state("listening")
         return reply
 
@@ -327,6 +414,25 @@ class Agent:
     def _answer(self, text: str, lang: str,
                 _approved: bool = False) -> str:
         low = text.lower()
+        # Awareness (2026-12-21): real context watch on/off/status.
+        if "awareness" in low or "kya suggest" in low:
+            if any(w in low for w in ("off", "band", "privacy")):
+                return self.set_awareness(False)
+            if any(w in low for w in ("on", "chalao", "shuru")):
+                return self.set_awareness(True)
+            if "clear" in low:
+                return self.plugins.run(
+                    "awareness", {"action": "clear"},
+                    session_memory=self.session_memory())
+            if "check" in low:
+                return self.plugins.run(
+                    "awareness", {"action": "check", "text": text},
+                    session_memory=self.session_memory())
+            if "suggest" in low:
+                return self.plugins.run(
+                    "awareness", {"action": "suggest"},
+                    session_memory=self.session_memory())
+            return self.awareness.status_text()
         # Wave Flow (Day 7 daily upgrade, 2026-12-18; Muhammad's
         # 2026-12-17 wave animation order): dashboard waves on/off.
         if any(w in low for w in ("wave flow off", "lehren band",
@@ -340,6 +446,225 @@ class Agent:
         if "wave flow" in low or "lehren" in low:
             return self.plugins.run("wave_flow", {"action": "status"},
                                     session_memory=self.session_memory())
+        # Persona Hub (Day 21, 2026-12-30; Hermes study, own
+        # code): personality naam/lehja, voice reply mode,
+        # approval-wali skill notes, team view board.
+        # 7-Agent Team Board (Day 24, Muhammad order
+        # 2026-12-31): saat agents cards, CEO approval gate.
+        if any(w in low for w in ("team approve", "team manzoor")):
+            return self.plugins.run(
+                "persona_hub", {"action": "team_approve"},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("team reject",)):
+            return self.plugins.run(
+                "persona_hub", {"action": "team_reject"},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("team view", "team dikhao",
+                                  "poori team", "kaam ka board",
+                                  "agent status", "team board",
+                                  "agents dikhao")):
+            from .plugins import persona_hub as _ph
+            if self.on_team:
+                try:
+                    self.on_team(
+                        _ph.team_board_data(self.session_memory()))
+                except Exception:
+                    pass
+            return self.plugins.run(
+                "persona_hub", {"action": "team_board"},
+                session_memory=self.session_memory())
+        if "skill approve" in low or "skill manzoor" in low:
+            return self.plugins.run(
+                "persona_hub", {"action": "skill_approve",
+                                "text": text},
+                session_memory=self.session_memory())
+        if "skill reject" in low:
+            return self.plugins.run(
+                "persona_hub", {"action": "skill_reject",
+                                "text": text},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("skill list", "skill notes",
+                                  "skills dikhao")):
+            return self.plugins.run(
+                "persona_hub", {"action": "skill_list"},
+                session_memory=self.session_memory())
+        if low.startswith("skill note"):
+            return self.plugins.run(
+                "persona_hub",
+                {"action": "skill_note",
+                 "text": text.split(":", 1)[-1].strip()
+                 if ":" in text else text[10:].strip()},
+                session_memory=self.session_memory())
+        if "voice reply" in low or "voice mode" in low:
+            mode = ("off" if any(w in low for w in
+                                 ("off", "band", "mute"))
+                    else "voice_only" if "sirf" in low
+                    else "always")
+            return self.plugins.run(
+                "persona_hub", {"action": "voice_mode",
+                                "text": mode},
+                session_memory=self.session_memory())
+        if "personality" in low or "lehja" in low:
+            for _style in ("butler", "dost", "ceo", "mentor",
+                           "assistant"):
+                if _style in low:
+                    return self.plugins.run(
+                        "persona_hub", {"action": "set_style",
+                                        "text": _style},
+                        session_memory=self.session_memory())
+            return self.plugins.run(
+                "persona_hub", {"action": "status"},
+                session_memory=self.session_memory())
+        if "tumhara naam" in low and ("rakho" in low
+                                      or "karo" in low):
+            _name = text.split("naam", 1)[-1].strip()
+            for _w in ("rakho", "karo", "hai"):
+                _name = _name.replace(_w, "").strip(" .")
+            return self.plugins.run(
+                "persona_hub", {"action": "set_name",
+                                "text": _name},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("persona hub", "persona status")):
+            return self.plugins.run(
+                "persona_hub", {"action": "status"},
+                session_memory=self.session_memory())
+        # Proactive Gate (Day 23 daily upgrade, 2026-12-31):
+        # login rundown roz aik dafa + nudge policy user ke
+        # control mein (quiet/balanced/active).
+        if any(w in low for w in ("login rundown off",
+                                  "login rundown band")):
+            return self.plugins.run(
+                "proactive_gate", {"action": "login_off"},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("login rundown on",
+                                  "login rundown chalao")):
+            return self.plugins.run(
+                "proactive_gate", {"action": "login_on"},
+                session_memory=self.session_memory())
+        if "nudge mode" in low or "khamosh mode" in low:
+            _mode = next((m for m in ("quiet", "balanced",
+                                      "active", "khamosh")
+                          if m in low), "")
+            return self.plugins.run(
+                "proactive_gate",
+                {"action": "set_mode", "text": _mode},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("proactive gate",
+                                  "nudge policy",
+                                  "login rundown status")):
+            return self.plugins.run(
+                "proactive_gate", {"action": "status"},
+                session_memory=self.session_memory())
+        # Home Dashboard (Day 25, 2026-12-31): ek nazar home
+        # screen + notes summary/follow-up flagger.
+        if low.startswith(("notes summary", "notes ka khulasa",
+                           "follow-up flag", "followup flag")):
+            _notes = text.split(":", 1)[-1].strip() \
+                if ":" in text else ""
+            return self.plugins.run(
+                "home_dashboard",
+                {"action": "notes_summary", "text": _notes},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("home dashboard", "home screen",
+                                  "ghar screen", "dashboard dikhao",
+                                  "aaj ka din dikhao", "nova home")):
+            from .plugins import home_dashboard as _hd
+            if self.on_home:
+                try:
+                    self.on_home(
+                        _hd.dashboard_data(self.session_memory()))
+                except Exception:
+                    pass
+            return self.plugins.run(
+                "home_dashboard", {"action": "dashboard"},
+                session_memory=self.session_memory())
+        # Morning Rundown (Day 20 daily upgrade, 2026-12-30):
+        # urgent pehle + focus + agla scheduled, quiet check.
+        if any(w in low for w in ("quiet check", "nudge check")):
+            return self.plugins.run(
+                "morning_rundown", {"action": "quiet_check"},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("morning rundown",
+                                  "subah ki rundown",
+                                  "aaj ka rundown",
+                                  "nova rundown",
+                                  "rundown dikhao")):
+            return self.plugins.run(
+                "morning_rundown", {"action": "rundown"},
+                session_memory=self.session_memory())
+        # Trace View (Day 22, 2026-12-30; Kalmex reel khayal,
+        # own code): "assistant ne asal mein kya kiya" check.
+        if any(w in low for w in ("trace list", "traces dikhao")):
+            return self.plugins.run(
+                "trace_view", {"action": "list"},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("trace dikhao", "step view",
+                                  "qadam dikhao",
+                                  "asal mein kya kiya",
+                                  "pichla jawab kaise bana",
+                                  "jawab kaise bana")):
+            from .plugins import trace_view as _tv
+            row = _tv.last_trace(self.session_memory())
+            if row is not None and self.on_trace:
+                try:
+                    self.on_trace(row)
+                except Exception:
+                    pass
+            return self.plugins.run(
+                "trace_view", {"action": "last"},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("trace view", "trace status")):
+            return self.plugins.run(
+                "trace_view", {"action": "status"},
+                session_memory=self.session_memory())
+        # Evidence Guard (Day 19, 2026-12-29; NOCA safety
+        # patterns, own code): evidence log + assessor saboot
+        # check + exact-call approval status.
+        if any(w in low for w in ("evidence log", "saboot log",
+                                  "evidence dikhao")):
+            return self.plugins.run(
+                "evidence_guard", {"action": "log"},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("evidence guard", "assessor",
+                                  "saboot check")):
+            return self.plugins.run(
+                "evidence_guard", {"action": "status"},
+                session_memory=self.session_memory())
+        # Front Activation (Day 18, 2026-12-29; Muhammad
+        # 2026-12-27 order): background tray presence + "Hey
+        # Nova" brings the dashboard to the front from any app.
+        # GUI does the actual raise on the voice transcript; here
+        # the spoken/typed controls + status live.
+        if any(w in low for w in ("front activation off",
+                                  "background mode off",
+                                  "tray mode off")):
+            return self.plugins.run(
+                "front_activation", {"action": "off"},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("front activation on",
+                                  "background mode on",
+                                  "tray mode on")):
+            return self.plugins.run(
+                "front_activation", {"action": "on"},
+                session_memory=self.session_memory())
+        if any(w in low for w in ("front activation",
+                                  "background presence",
+                                  "background mode",
+                                  "tray status")):
+            return self.plugins.run(
+                "front_activation", {"action": "status"},
+                session_memory=self.session_memory())
+        from .plugins import front_activation as _fa
+        _is_front, _front_rest = _fa.detect_front_call(text)
+        if _is_front and not _front_rest:
+            _fa.note_activation(self.session_memory(),
+                                source="call")
+            from .plugins import wake_word as _ww_note
+            _ww_note.note_wake(self.session_memory())
+            return ("Ji, sun raha hoon! Main screen ke samne "
+                    "aa gaya hoon.\n" + self.plugins.run(
+                        "context_engine", {"action": "checkin"},
+                        session_memory=self.session_memory()))
         # Wake Word (Day 4 daily upgrade, 2026-12-15): "Hey Nova ..."
         # at the start wakes + runs the rest in one breath; bare
         # wake answers with the check-in. Quiet-mode toggles here.
@@ -401,6 +726,9 @@ class Agent:
             if _original is None:
                 return "Koi pending approval nahi hai."
             from .plugins import computer_control as _cc
+            if _cc.has_pending_full(_sm):
+                return ("✅ Approve ho gaya — ab karta hoon:\n"
+                        + (_cc.resume_full(_sm) or ""))
             if _cc.has_pending_plan(_sm):
                 _resumed = _cc.resume_plan(_sm) or ""
                 from .plugins import task_chains as _tc
@@ -418,11 +746,61 @@ class Agent:
                                     {"action": "reject"},
                                     session_memory=_sm)
             from .plugins import computer_control as _cc
-            _cancelled = _cc.cancel_plan(_sm)
+            _cancelled = _cc.cancel_full(_sm) or _cc.cancel_plan(_sm)
             from .plugins import task_chains as _tc
             _chain = _tc.on_rejected(_sm)
             return (_rej + ("\n" + _cancelled if _cancelled else "")
                     + ("\n" + _chain if _chain else ""))
+        # Run Report (Day 14 daily upgrade, 2026-12-25): aik
+        # unified local report — routines/triggers/template
+        # automations ke runs + safety approvals + pending +
+        # agla scheduled. Sirf chhoti report commands yahan aati
+        # hain (looks_like_report); 'routine history', 'nova
+        # timeline', 'template automations history' aur jin
+        # commands mein 'report' sirf payload hai woh apni jagah
+        # chalti hain. Read-only hai — kuch send/run nahi hota.
+        from .plugins import run_report as _rr
+        if _rr.looks_like_report(text):
+            return self.plugins.run(
+                "run_report",
+                {"action": _rr.parse_period(text), "text": text},
+                session_memory=_sm)
+        # Template Automations (Day 13 daily upgrade, 2026-12-24):
+        # saved template on a schedule or file/folder event, values
+        # captured at create time. Routed BEFORE Chain Templates
+        # (its commands contain 'template'); a plain immediate
+        # 'template X chalao k=v' run still goes to Chain Templates.
+        # Creating an automation sends nothing; the chain Send
+        # still pauses at Safety Guard approval when it runs.
+        from .plugins import template_automations as _ta
+        _ahead = _ta._head(text).lower()  # values may contain action words
+        if "template automation" in _ahead or _ta.looks_like_create(text):
+            if any(w in _ahead for w in ("pause", "band karo",
+                                        "rok do")):
+                _aaction = "pause"
+            elif any(w in _ahead for w in ("resume", "phir chalao",
+                                        "dobara on")):
+                _aaction = "resume"
+            elif any(w in _ahead for w in ("delete", "hatao",
+                                        "khatam karo")):
+                _aaction = "delete"
+            elif "history" in _ahead:
+                _aaction = "history"
+            elif "template automations" in _ahead and any(
+                    w in _ahead for w in ("check", "dekho")):
+                _aaction = "check"
+            elif _ta.looks_like_create(text) or any(
+                    w in _ahead for w in ("banao", "bana do", "create",
+                                       "set karo")):
+                _aaction = "create"
+            elif any(w in _ahead for w in ("chalao", "run", "test")):
+                _aaction = "run_now"
+            else:
+                _aaction = "list"
+            return self.plugins.run(
+                "template_automations",
+                {"action": _aaction, "text": text},
+                session_memory=_sm)
         # Chain Templates (Day 10 daily upgrade, 2026-12-21):
         # reusable chain + {variables}; missing value = ask,
         # never guess. Routed before Task Chains (a template
@@ -463,6 +841,129 @@ class Agent:
                 "task_chains",
                 {"action": _action, "text": text,
                  "force": "dobara" in low},
+                session_memory=_sm)
+        # Event Triggers (Day 11 daily upgrade, 2026-12-22):
+        # file/folder change par reminder/pulse/chain. Routed
+        # before the generic gate — creating a watch sends
+        # nothing; a chain trigger still pauses at Safety Guard
+        # approval when it fires.
+        # Agent Inbox (v0.21.0, 2026-12-26, Alma-inspired own
+        # code): Needs Input/Working/Done, tap-jawab choices,
+        # next-message queue, Prompt Apps. Plugin kuch send
+        # nahi karta; sensitive step Safety Guard se guzrega.
+        if any(w in low for w in ("agent inbox", "inbox dikhao",
+                                  "inbox kaam", "inbox export",
+                                  "inbox history", "prompt app")) or \
+                ("inbox" in low and any(w in low for w in
+                 ("jawab", "sawal", "queue", "done", "working",
+                  "fail", "saaf"))):
+            if "prompt app" in low:
+                _iaction = ("prompt_save" if any(w in low for w in
+                            ("save", "banao")) else
+                            "prompt_run" if any(w in low for w in
+                            ("chalao", "run")) else "prompt_list")
+            elif "jawab" in low:
+                _iaction = "answer"
+            elif "sawal" in low:
+                _iaction = "ask"
+            elif "queue" in low:
+                _iaction = "queue"
+            elif "export" in low:
+                _iaction = "export"
+            elif "history" in low:
+                _iaction = "history"
+            elif "saaf" in low:
+                _iaction = "clear_done"
+            elif "done" in low:
+                _iaction = "done"
+            elif "fail" in low:
+                _iaction = "fail"
+            elif "working" in low:
+                _iaction = "working"
+            elif any(w in low for w in ("add", "banao")):
+                _iaction = "add"
+            else:
+                _iaction = "list"
+            return self.plugins.run(
+                "agent_inbox",
+                {"action": _iaction, "text": text},
+                session_memory=_sm)
+        # Keyword Watch (Day 15 daily upgrade, 2026-12-26):
+        # file ke andar naya keyword aaye to reminder/pulse/
+        # chain. Routed before Event Triggers (commands mein
+        # 'watch'/'trigger' dono aa sakte hain); creating a
+        # watch sends nothing, chain Send still pauses at
+        # Safety Guard approval when it fires.
+        if "keyword watch" in low or "keyword watches" in low \
+                or "folder watch" in low:
+            if any(w in low for w in ("banao", "bana do", "create",
+                                      "set karo")):
+                _kwaction = "create"
+            elif any(w in low for w in ("pause", "band karo",
+                                        "rok do")):
+                _kwaction = "pause"
+            elif any(w in low for w in ("resume", "phir chalao",
+                                        "dobara on")):
+                _kwaction = "resume"
+            elif any(w in low for w in ("delete", "hatao",
+                                        "khatam karo")):
+                _kwaction = "delete"
+            elif "history" in low:
+                _kwaction = "history"
+            elif any(w in low for w in ("check", "dekho")):
+                _kwaction = "check"
+            else:
+                _kwaction = "list"
+            return self.plugins.run(
+                "keyword_watch",
+                {"action": _kwaction, "text": text},
+                session_memory=_sm)
+        if "trigger" in low:
+            if any(w in low for w in ("banao", "bana do", "create",
+                                      "watch karo", "set karo")):
+                _eaction = "create"
+            elif any(w in low for w in ("pause", "band karo",
+                                        "rok do")):
+                _eaction = "pause"
+            elif any(w in low for w in ("resume", "phir chalao",
+                                        "dobara on")):
+                _eaction = "resume"
+            elif any(w in low for w in ("delete", "hatao",
+                                        "khatam karo")):
+                _eaction = "delete"
+            elif "history" in low:
+                _eaction = "history"
+            elif any(w in low for w in ("check", "dekho")):
+                _eaction = "check"
+            else:
+                _eaction = "list"
+            return self.plugins.run(
+                "event_triggers",
+                {"action": _eaction, "text": text},
+                session_memory=_sm)
+        # Routine Suggestions (Day 16 daily upgrade, 2026-12-27):
+        # evidence-based mashware, suggest-only. Routed BEFORE
+        # the generic routine block ('routine mashwara' contains
+        # 'routine') so it is never hijacked into list/create;
+        # accept sirf safe pulse/reminder banata hai, chain
+        # template accept par sirf exact command milta hai.
+        if any(w in low for w in ("routine suggestions",
+                                  "routine mashwara",
+                                  "suggestions history",
+                                  "mashwara history")) or \
+                (("mashwara" in low or "suggestion" in low)
+                 and any(w in low for w in ("accept", "dismiss"))):
+            if "history" in low:
+                _saction = "history"
+            elif "accept" in low:
+                _saction = "accept"
+            elif "dismiss" in low:
+                _saction = "dismiss"
+            else:
+                _saction = "list"
+            return self.plugins.run(
+                "routine_suggestions",
+                {"action": _saction, "text": text},
                 session_memory=_sm)
         # Routines (Day 9 daily upgrade, 2026-12-20): scheduled
         # pulse/chain/reminder. Routed before the generic gate —
@@ -509,6 +1010,19 @@ class Agent:
                 "computer_control",
                 {"action": _action, "text": text},
                 session_memory=_sm)
+        # Full computer (2026-12-21, Muhammad's order): real
+        # desktop work from one command — browser/app open with
+        # already-open detection, new-tab search, file, type,
+        # click. Parsed deterministically and routed BEFORE the
+        # model, so Nova never replies 'limit hai, browser nahi
+        # khol sakta'. Send/delete/pay pause inside the plugin.
+        from . import full_computer as _fc
+        if _fc.parse_command(text) is not None:
+            return self.plugins.run(
+                "computer_control",
+                {"action": "full", "text": text,
+                 "approved": _approved},
+                session_memory=_sm)
         if not _approved:
             _sensitive, _category = _sg.classify(text)
             if _sensitive:
@@ -530,7 +1044,62 @@ class Agent:
             # at check-in, never twice.
             from .plugins import routines as _rt
             _due = _rt.run_due(self.session_memory())
-            return _reply + ("\n\n" + _due if _due else "")
+            # Event Triggers (Day 11): file/folder changes fire
+            # once at check-in, never twice for the same change.
+            from .plugins import event_triggers as _et
+            _fired = _et.check_triggers(self.session_memory())
+            # Template Automations (Day 13): due slots catch up
+            # once and file/folder changes fire once at check-in.
+            from .plugins import template_automations as _ta2
+            _auto = _ta2.check_all(self.session_memory())
+            # Keyword Watch (Day 15): naye keyword occurrences
+            # check-in par aik dafa fire hote hain.
+            from .plugins import keyword_watch as _kw
+            _kwfired = _kw.check_watches(self.session_memory())
+            return (_reply + ("\n\n" + _due if _due else "")
+                    + ("\n\n" + _fired if _fired else "")
+                    + ("\n\n" + _auto if _auto else "")
+                    + ("\n\n" + _kwfired if _kwfired else ""))
+        # Memory Profile v2 (Day 12 daily upgrade, 2026-12-23):
+        # topics / correction / mute / pause / health / export.
+        # Local control only — kuch send nahi hota.
+        if any(w in low for w in ("memory topics", "memory profile",
+                                  "yaad theek karo", "correct memory",
+                                  "zikr mat karo", "don't mention",
+                                  "dont mention", "memory pause",
+                                  "memory resume", "memory health",
+                                  "memory export", "memory import",
+                                  "seekhna band karo",
+                                  "seekhna shuru karo")):
+            if "theek karo" in low or "correct memory" in low:
+                _mp = {"action": "correct",
+                       "query": text.split("karo", 1)[-1].strip()
+                       if "karo" in low else text}
+            elif "zikr mat karo" in low or "mention" in low:
+                _q = text
+                for _pre in ("is baat ka zikr mat karo",
+                             "zikr mat karo", "don't mention",
+                             "dont mention"):
+                    if _pre in low:
+                        _q = text[low.index(_pre) + len(_pre):].strip()
+                        break
+                _mp = {"action": "mute", "query": _q}
+            elif "pause" in low or "seekhna band" in low:
+                _mp = {"action": "pause"}
+            elif "resume" in low or "seekhna shuru" in low:
+                _mp = {"action": "resume"}
+            elif "health" in low:
+                _mp = {"action": "health"}
+            elif "export" in low:
+                _mp = {"action": "export"}
+            elif "import" in low:
+                _mp = {"action": "import",
+                       "text": text.split("{", 1)[-1].join(["{", ""])
+                       if "{" in text else ""}
+            else:
+                _mp = {"action": "topics"}
+            return self.plugins.run("memory_profile", _mp,
+                                    session_memory=self.session_memory())
         # Smart Memory intents (Day 2 daily upgrade, 2026-12-13).
         if any(w in low for w in ("mere baare mein kya yaad", "kya yaad hai",
                                   "smart memory", "meri profile",
@@ -589,6 +1158,19 @@ class Agent:
     def _model_answer(self, text: str, lang: str) -> str:
         model = self.model()
         assert model is not None
+        # Trace View (Day 22): har qadam record, finish par
+        # Evidence Guard entry. "trace dikhao" se khulta hai.
+        from .plugins.trace_view import Trace
+        trace = Trace(self.session_memory(), text)
+        self._trace = trace
+        trace.step("sawal", "Sawal mila", detail=text[:120])
+        try:
+            return self._model_answer_traced(text, lang, trace)
+        finally:
+            self._trace = None
+
+    def _model_answer_traced(self, text: str, lang: str,
+                             trace) -> str:
         tool_names = ", ".join(self.tools.names())
         plugin_names = ", ".join(self.plugins.names())
         system = (
@@ -598,19 +1180,33 @@ class Agent:
             f"these plugins: {plugin_names}. If the request needs a tool, "
             "reply with JSON only: {\"tool\": \"<name>\", \"parameters\": "
             "{...}}. Otherwise reply with the answer text directly, in the "
-            "user's language. Never claim to have done something you did "
+            "user's language. You CAN operate the computer: open "
+            "browser/apps, search in a new tab, open files, type and "
+            "click via the computer_control plugin action 'full'. "
+            "NEVER refuse computer work or say you have a limit / "
+            "cannot open the browser — call that tool instead. "
+            "Never claim to have done something you did "
             "not do. If you do not know, say so plainly.")
         ctx = ToolContext(paths=self.paths, config=self.config,
                           confirm=self.confirm,
                           say=lambda t: self._log(f"tool: {t}"),
                           log=self._log)
+        trace.step("context", "Personality + context dekha",
+                   detail=f"style: {self.personality()}, "
+                          f"zabaan: {lang}")
         current = text
         for _ in range(_MAX_TOOL_ROUNDS):
             try:
-                answer = model.generate(current, system=system)
+                answer = self._generate_with_fallback(
+                    current, system=system)
             except GeminiError as exc:
+                trace.finish("failed",
+                             f"Brain se rabta nahi ho saka: {exc}")
                 return f"Brain se rabta nahi ho saka: {exc}"
             if not answer:
+                trace.step("model", "Model ne khaali jawab diya",
+                           status="failed")
+                trace.finish("failed", "khaali response")
                 return ("Brain ne jawab nahi diya (khaali response). Dobara "
                         "koshish karein.")
             answer = answer.strip()
@@ -630,13 +1226,21 @@ class Agent:
                             session_memory=self.session_memory())
                     else:
                         result = f"No tool or plugin named '{tool}'."
+                    trace.step(
+                        "tool", f"Tool/plugin chalaya: {tool}",
+                        detail=str(result)[:160],
+                        status=("failed" if result.startswith(
+                            "No tool or plugin") else "done"))
                     current = (f"The tool '{tool}' returned:\n{result}\n\n"
                                f"Original request: {text}\n"
                                "Now answer the user in their language, "
                                "using the tool result. Do not call another "
                                "tool unless the result shows it is needed.")
                     continue
+            trace.step("jawab", "Jawab tayyar")
+            trace.finish("done", answer)
             return answer
+        trace.finish("failed", "tool rounds khatam, jawab adhoora")
         return ("Kaam shuru kar diya hai lekin mukammal jawab abhi nahi — "
                 "zara dobara poochiye.")
 
@@ -655,9 +1259,12 @@ class Agent:
     # -- character / personality (Stonic parity) -------------------------
     def personality(self) -> str:
         """Picked character: assistant | mentor | best_friend | custom."""
+        # Default CEO — Muhammad verdict 2026-12-30 (Persona Hub).
         value = str(self.config.get("profile", "personality",
-                                    default="assistant") or "assistant")
-        return value if value in PERSONALITIES else "assistant"
+                                    default="ceo") or "ceo")
+        if value == "best_friend":
+            value = "dost"
+        return value if value in PERSONALITIES else "ceo"
 
     def personality_instruction(self) -> str:
         """Tone instruction for the model + Live voice session — this is
@@ -670,7 +1277,14 @@ class Agent:
             if custom:
                 return ("Speak as the character the user described: "
                         f"{custom}")
-        return PERSONALITIES[name]
+        text = PERSONALITIES[name]
+        assistant = str(self.config.get(
+            "profile", "assistant_name", default="Nova")
+            or "Nova").strip()[:40]
+        if assistant and assistant != "Nova":
+            text = text.replace("You are Nova",
+                                f"You are {assistant}", 1)
+        return text
 
     def list_memories(self, limit: int = 20) -> list[dict]:
         """Real saved memories (JSON long-term store): [{category,

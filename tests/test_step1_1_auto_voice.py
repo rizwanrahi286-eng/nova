@@ -246,9 +246,11 @@ class TestAutoStartAndGreeting(AutoVoiceGuiTestCase):
         FakeVoiceConversation.fail = True
         w = self._open_dashboard()
         self.assertTrue(w.isVisible())
+        # Voice Guard (2026-12-21): failure never auto-stops —
+        # error shown once, Nova keeps reconnecting by itself.
         self.assertTrue(_wait(
-            lambda: w.state_chip.text() == "SYSTEM READY"
-            and FAIL_MSG in _chat_texts(w)),
+            lambda: FAIL_MSG in _chat_texts(w)
+            and w._voice_guard.desired_on),
             "plain Roman Urdu error bubble missing")
         self.assertEqual(_chat_texts(w).count(FAIL_MSG), 1)
         # Text chat fully working after the voice failure.

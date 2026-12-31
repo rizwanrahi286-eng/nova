@@ -23,7 +23,8 @@ in smoke, ribbons left, black background transparent, shimmer only
 (glow pulse + 1.00-1.02 breathing scale + opacity breath; speaking
 driven by the REAL audio level).
 
-  Top bar: "NOVA" + version, Feedback / Support / Explore; right:
+  Top bar: N logo only (no "NOVA" text) + version, Feedback /
+           Support / Explore; right:
            Floating / Awareness toggle ON / profile avatar / window
            controls. (No billing — Nova has none.)
   Left panel — YOUR WORLD: dotted rotating globe (cyan dots on
@@ -85,12 +86,16 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QFont, QFontMetrics, QKeySequence, QPixmap, QShortcut
+from PyQt6.QtCore import (QEvent, QEventLoop, QObject, QSize, Qt,
+                          QTimer, pyqtSignal)
+from PyQt6.QtGui import (QFont, QFontMetrics, QIcon, QKeySequence,
+                         QPixmap, QShortcut)
 from PyQt6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame,
                              QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-                             QPushButton, QScrollArea, QSizePolicy,
-                             QStackedWidget, QVBoxLayout, QWidget)
+                             QMenu, QMessageBox, QProgressDialog,
+                             QPushButton, QScrollArea,
+                             QSizePolicy, QStackedWidget,
+                             QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from ..agent import Agent
 from ..auth import AccountStore
@@ -104,9 +109,11 @@ except Exception:  # pragma: no cover - core not present yet
     VoiceConversation = None  # type: ignore[assignment]
 from .auth_window import AuthWindow
 from .call_window import CallDialog
+from .nova_sky import NovaSkyOverlay
+from .icons import icon
 from .overlays import (ApprovalOverlay, CharacterOverlay,
                        DemoDesktopOverlay,
-                       MemoryOverlay, ReportOverlay,
+                       MemoryOverlay, ProfileOverlay, ReportOverlay,
                        SettingsOverlay, SkillsOverlay)
 from .theme import (BG, CYAN_DEEP, GREY_DIM, GREY_TEXT, HEADER_HEIGHT,
                     LOGO_SIZE, PANEL, PANEL_2,
@@ -115,7 +122,9 @@ from .theme import (BG, CYAN_DEEP, GREY_DIM, GREY_TEXT, HEADER_HEIGHT,
 from .wave_flow import WaveFlowBackground
 from .widgets import (ChamferPanel, ConnectorStrip, DottedGlobeWidget,
                       EtherealFigure, HubSuggestionButton, IsometricHubWidget,
-                      RailButton, RobotIconWidget, ToggleSwitch)
+                      RailButton, RobotIconWidget, ToggleSwitch,
+                      HomeDashboardWidget, TeamCardsWidget,
+                      TraceNodesWidget)
 
 # Visual Hub suggestions — the EXACT four from the approved
 # front-v7 mockup (v7): Nova draws / shows these, word for word.
@@ -128,8 +137,10 @@ HUB_SUGGESTIONS = [
 
 RAIL_COLORS = {"MEMORY": STONIC_CYAN, "SKILLS": "#2FBF71",
                "CHARACTER": "#D64545", "SETTING": "#8A94A6"}
-RAIL_GLYPHS = {"MEMORY": "◈", "SKILLS": "▣",
-               "CHARACTER": "◐", "SETTING": "⚙"}
+# Rail icons are professional painted line icons (nova/gui/icons.py);
+# RAIL_GLYPHS kept as the icon-name map for the fit code/tests.
+RAIL_GLYPHS = {"MEMORY": "memory", "SKILLS": "skills",
+               "CHARACTER": "character", "SETTING": "settings"}
 
 # Graceful fallback picks ("Your World"): shown when the web research
 # fetch fails (no network, Bing blocked, …) AND shown immediately at
@@ -184,7 +195,11 @@ class MainWindow(QMainWindow):
     _voice_text_sig = pyqtSignal(str)
     _voice_started_sig = pyqtSignal(int)                # generation
     _approval_sig = pyqtSignal(str, str)  # Safety Guard modal
+    _sky_sig = pyqtSignal(str, str)  # Nova Sky state/bubble updates
     _demo_sig = pyqtSignal(dict)  # Computer Control overlay
+    _trace_sig = pyqtSignal(dict)  # Trace View nodes board
+    _team_sig = pyqtSignal(dict)  # 7-Agent Team cards board
+    _home_sig = pyqtSignal(dict)  # Home Dashboard board
     _wave_sig = pyqtSignal(bool)  # Wave Flow motion on/off
     _voice_start_failed_sig = pyqtSignal(int, str)      # generation, error
 
@@ -254,6 +269,14 @@ class MainWindow(QMainWindow):
         # remain only as controls (stop/interrupt/PTT).
         self._auto_voice_timer: QTimer | None = None
         self._auto_voice_cancelled = False
+        # Voice Guard (2026-12-21): auto-on, NEVER auto-stop.
+        # Only user (button / 'Stop Nova') stops; unexpected
+        # session drop reconnects automatically, fast.
+        from ..voice_guard import VoiceGuard
+        self._voice_guard = VoiceGuard()
+        self._reconnect_timer = QTimer(self)
+        self._reconnect_timer.setSingleShot(True)
+        self._reconnect_timer.timeout.connect(self._auto_start_voice)
         self._greeting_pending = False
         self._greeting_done = False
         # Voice — the ORIGINAL voice, restored (reset 2026-12-06):
@@ -265,7 +288,13 @@ class MainWindow(QMainWindow):
         # one is installed, never a silent text-only engine).
         self._tts = build_tts_engine(self.agent.config)
         self._ptt_shortcut = None
+        # Front Activation (Day 18): tray presence + wake-to-front.
+        self._tray = None
+        self._quitting = False
+        self._last_front_at = 0.0
+        self._tray_hint_shown = False
         self._build()
+        self._setup_tray()
         self._register_ptt_shortcut()
         # Safety Guard (Day 5): Esc twice = instant stop;
         # mouse takeover pauses an armed control session;
@@ -284,11 +313,26 @@ class MainWindow(QMainWindow):
             lambda on: self.wave_bg.set_motion(on))
         self.agent.on_wave_flow_changed = (
             lambda on: self._wave_sig.emit(on))
+        # Awareness watch timer (title-only, local; OFF stops it).
+        _aw_secs = int(self.agent.config.get(
+            "awareness", "check_seconds", default=30) or 30)
+        self._awareness_timer = QTimer(self)
+        self._awareness_timer.setInterval(max(5, _aw_secs) * 1000)
+        self._awareness_timer.timeout.connect(self._awareness_tick)
+        if self.agent.awareness.enabled:
+            self._awareness_timer.start()
         _app = QApplication.instance()
         if _app is not None:
             _app.installEventFilter(self)
         self._wire_agent()
         self._chat_sig.connect(self._add_chat_bubble)
+        self._trace_sig.connect(self._add_trace_board)
+        self._team_sig.connect(self._add_team_board)
+        self._home_sig.connect(self._add_home_board)
+        self.agent.on_home = (
+            lambda data: self._home_sig.emit(data))
+        self._sky_sig.connect(self._on_sky_update)
+        self._sky = None
         self._state_sig.connect(self._set_state)
         self._log_sig.connect(self._log_line)
         self._headline_sig.connect(self._show_picks)
@@ -349,6 +393,23 @@ class MainWindow(QMainWindow):
             self._auto_voice_timer.start(700)
         elif self.agent.first_run_pending():
             self.agent.run_first_run()
+        # Proactive Gate (Day 23, 2026-12-31): login rundown
+        # din mein aik dafa khud chat mein — policy quiet ho
+        # aur urgent na ho to kuch nahi aata.
+        self._login_rundown_timer = QTimer(self)
+        self._login_rundown_timer.setSingleShot(True)
+        self._login_rundown_timer.timeout.connect(
+            self._show_login_rundown)
+        self._login_rundown_timer.start(1400)
+
+    def _show_login_rundown(self) -> None:
+        try:
+            from ..plugins import proactive_gate as _pg
+            text = _pg.login_check(self.agent.session_memory())
+        except Exception:
+            text = ""
+        if text:
+            self._add_chat_bubble("nova", text, "proactive gate")
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().showEvent(event)
@@ -444,35 +505,46 @@ class MainWindow(QMainWindow):
             btn.setFont(display_font(max(10, round(14 * kf)), 500))
             btn.setMinimumHeight(btn.fontMetrics().height()
                                  + (14 if kf >= 1.0 else 10))
-            btn.setVisible(wide)
+            # Suggestions stay visible at EVERY width (2026-12-23
+            # gesture/hub responsive fix) — narrow windows stack
+            # the hub and the centre column scrolls instead of
+            # hiding content.
+            btn.setVisible(True)
         self.connector.setVisible(strip_visible)
         self._fit_left_heading(left_w)
-        self.hub_tabs.setVisible(wide)
-        self.hub_state.setVisible(wide)
+        # Visual Hub / Gesture tabs + state: ALWAYS visible and
+        # tappable, compact at narrow widths (they used to vanish
+        # below 1280px, so Gesture was unreachable on small
+        # screens / 150% DPI).
+        self._hub_compact = not wide
+        self.hub_tabs.setVisible(True)
+        self.hub_state.setVisible(w >= 1000)
+        self._hub_question.setWordWrap(not wide)
+        self._hub_sub.setWordWrap(not wide)
+        if hasattr(self, "_gesture_title"):
+            self._scale_font(self._gesture_title, 17, 700)
+        self._set_hub_tab(getattr(self, "_hub_tab", "visual"))
         self._set_hub_stacked(not wide)
-        # Right-panel header: VOICE/NOTES + 4 icon buttons must fit
-        # the panel — at 1366px / 150% DPI the row's minimum exceeded
-        # the 260px panel and the layout squeezed the tabs until
-        # "VOICE" clipped at the panel edge. A narrow panel drops
-        # the (secondary) fullscreen button and tightens the icon
-        # padding; the tabs, call, new-chat and history stay.
+        # Right-panel header: VOICE/NOTES + icon buttons must fit
+        # the panel. No fullscreen button any more (2026-12-23);
+        # call / new-chat / history stay at every width, compact
+        # when the panel is narrow.
         narrow_right = right_w < 300
         self._narrow_right = narrow_right
         self._right_tab_px = 10 if narrow_right else 12
-        self._right_expand.setVisible(wide and not narrow_right)
         icon_pad = "4px 4px" if narrow_right else "4px 8px"
         for btn in (self.call_entry, self._right_new_chat,
-                    self._right_history, self._right_expand):
+                    self._right_history):
             btn.setStyleSheet(
                 f"color: {GREY_TEXT}; background: transparent; "
                 f"border: none; padding: {icon_pad};")
-        # Icon glyphs shrink too (at 150% DPI a 14pt glyph is ~19
-        # logical px; with 12pt tabs the row still overflowed).
-        self.call_entry.setFont(display_font(11 if narrow_right else 14))
-        self._right_new_chat.setFont(
-            display_font(12 if narrow_right else 16))
-        self._right_history.setFont(
-            display_font(11 if narrow_right else 14))
+        _isz = 15 if narrow_right else 17
+        self.call_entry.setIcon(icon("call", GREY_TEXT, _isz))
+        self.call_entry.setIconSize(QSize(_isz, _isz))
+        self._right_new_chat.setIcon(icon("plus", GREY_TEXT, _isz))
+        self._right_new_chat.setIconSize(QSize(_isz, _isz))
+        self._right_history.setIcon(icon("history", GREY_TEXT, _isz))
+        self._right_history.setIconSize(QSize(_isz, _isz))
         # The 14px gap between VOICE and NOTES shrinks as well.
         gap = self._right_head.itemAt(1)
         if gap is not None and gap.spacerItem() is not None:
@@ -484,12 +556,50 @@ class MainWindow(QMainWindow):
         # Re-apply the tab styles/fonts at the new sizes.
         self._set_right_tab(
             "voice" if self.right_stack.currentIndex() == 0 else "notes")
+        self._fit_mic_row(right_w)
         self._ptt_hint.setText(
             "hold to talk · or press the PTT key to toggle" if wide
             else "hold to talk")
         # Hub minimum comes from its CONTENT (font metrics included),
         # measured after the scaled fonts above are applied.
         self._apply_figure_budget()
+
+    def _fit_mic_row(self, right_w: int) -> None:
+        """Mic row (Start voice / Hands-free / Interrupt / Nova
+        Sky) must fit the right panel at 1366px — it used to
+        overflow both edges and clip the button text."""
+        if not hasattr(self, "mic_btn"):
+            return
+        compact = right_w < 500
+        pad = "3px 7px" if compact else "3px 10px"
+        font = mono_font(9 if compact else 10)
+        for btn, color in ((self.mic_btn, STONIC_CYAN),
+                           (self.hands_free_btn, None),
+                           (self.interrupt_btn, GREY_TEXT)):
+            btn.setFont(font)
+            if btn is self.hands_free_btn:
+                btn.setStyleSheet(
+                    f"QPushButton {{ color: {GREY_TEXT}; background: "
+                    f"transparent; border: 1px solid {PANEL_BORDER}; "
+                    f"border-radius: 999px; padding: {pad}; }} "
+                    f"QPushButton:checked {{ color: {STONIC_CYAN}; "
+                    f"border: 1px solid {STONIC_CYAN}; }}")
+            else:
+                btn.setStyleSheet(
+                    f"color: {color}; background: transparent; "
+                    f"border: 1px solid {PANEL_BORDER}; "
+                    f"border-radius: 999px; padding: {pad};")
+        self.mic_btn.setIconSize(QSize(12 if compact else 14,
+                                       12 if compact else 14))
+        self.nova_sky_btn.setFont(font)
+        self.nova_sky_btn.setStyleSheet(
+            f"color: #050508; background: {STONIC_CYAN}; "
+            f"border: 1px solid {STONIC_CYAN}; "
+            f"border-radius: 999px; "
+            f"padding: {'3px 8px' if compact else '3px 12px'}; "
+            f"font-weight: 700;")
+        self.nova_sky_btn.setIconSize(QSize(14 if compact else 16,
+                                            14 if compact else 16))
 
     def _apply_figure_budget(self) -> bool:
         """Measure the hub minimum and give the figure the height
@@ -617,7 +727,7 @@ class MainWindow(QMainWindow):
         right edge); the font carries the mockup's 12% letter
         spacing, so it is measured with that spacing on."""
         avail_full = rail_w - 81   # icon box 14+26+11, dot zone 28
-        avail_text = rail_w - 44   # text at x=14, dot zone 28
+        avail_text = rail_w - 60   # icon+text at x=32, dot zone 28
         mode, size = "name", 8
         for px in (11, 10, 9, 8):
             font = display_font(px, 700)
@@ -633,8 +743,8 @@ class MainWindow(QMainWindow):
                 font.setLetterSpacing(
                     QFont.SpacingType.PercentageSpacing, 112)
                 fm = QFontMetrics(font)
-                if all(fm.horizontalAdvance(f" {RAIL_GLYPHS[n]}  {n}")
-                       <= avail_text for n in RAIL_GLYPHS):
+                if all(fm.horizontalAdvance(n) <= avail_text
+                       for n in RAIL_GLYPHS):
                     mode, size = "compact", px
                     break
         for btn in self.rail_buttons.values():
@@ -749,6 +859,11 @@ class MainWindow(QMainWindow):
             threading.Thread(target=self._handle_text_safe,
                              args=(reply,), daemon=True,
                              name="nova-approval").start()
+        if getattr(self, "_sky", None) is not None \
+                and self._sky.isVisible():
+            self._sky.show_approval(
+                f"{category}: {text}", callback=_decide)
+            return
         modal = ApprovalOverlay(self, text, category,
                                 on_decision=_decide)
         modal.show()
@@ -859,32 +974,38 @@ class MainWindow(QMainWindow):
             logo.setFont(display_font(18, 800))
             logo.setStyleSheet(f"color: {WHITE};")
         lay.addWidget(logo)
-        name = QLabel("NOVA")
-        name.setFont(display_font(17, 700))
-        name.setStyleSheet(f"color: {WHITE};")
-        lay.addWidget(name)
+        # Muhammad (2026-12-23): top bar par sirf N logo, us ke
+        # saath "NOVA" text nahi — version waisa hi rahega.
         from .. import __version__ as _nova_version
         ver = QLabel(f"v{_nova_version}")
         ver.setFont(display_font(12, 500))
         ver.setStyleSheet(f"color: {GREY_DIM};")
         lay.addWidget(ver)
         lay.addSpacing(14)
-        for label, slot in (("⊞  Feedback", self._on_feedback),
-                            ("☰  Support", self._on_support),
-                            ("◉  Explore", self._on_explore)):
+        for label, icon_name, slot in (
+                ("Feedback", "feedback", self._on_feedback),
+                ("Support", "support", self._on_support),
+                ("Explore", "explore", self._on_explore)):
             btn = self._flat_btn(label, 13)
+            btn.setIcon(icon(icon_name, GREY_TEXT, 16))
+            btn.setIconSize(QSize(16, 16))
             btn.clicked.connect(slot)
             lay.addWidget(btn)
         # No Call button here any more (Stonic has none): the call
         # screen opens from the small call entry in VOICE / NOTES.
         lay.addStretch()
-        self.floating_btn = self._flat_btn("▣  Floating  ⌄", 12)
+        self.floating_btn = self._flat_btn("Floating", 12)
+        self.floating_btn.setIcon(icon("floating", GREY_TEXT, 16))
+        self.floating_btn.setIconSize(QSize(16, 16))
         self.floating_btn.setCheckable(True)
         self.floating_btn.clicked.connect(self._toggle_floating)
         lay.addWidget(self.floating_btn)
         awareness_on = bool(self.agent.config.get(
             "awareness", "enabled", default=True))
-        aw_label = QLabel("⚡ Awareness")
+        aw_icon = QLabel()
+        aw_icon.setPixmap(icon("awareness", STONIC_CYAN, 16).pixmap(16, 16))
+        lay.addWidget(aw_icon)
+        aw_label = QLabel("Awareness")
         aw_label.setFont(display_font(12, 600))
         aw_label.setStyleSheet(
             f"color: {WHITE}; background: transparent;")
@@ -893,24 +1014,40 @@ class MainWindow(QMainWindow):
         # not a text button — ToggleSwitch keeps the isChecked() /
         # setChecked() / toggled API the window and tests use.
         self.awareness_btn = ToggleSwitch(checked=awareness_on)
-        self.awareness_btn.setToolTip("Awareness — Nova watches for "
-                                      "things to do for you")
+        self.awareness_btn.setToolTip(
+            "Awareness ON: Nova watches work context locally "
+            "(messages + active window title) and suggests help. "
+            "OFF: privacy — context cleared, nothing recorded.")
         self.awareness_btn.toggled.connect(self._toggle_awareness)
         lay.addWidget(self.awareness_btn)
-        avatar = QLabel("M")
-        avatar.setFixedSize(30, 30)
-        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # Profile avatar (2026-12-23): click the initial ("M") to
+        # open the full profile detail; edit lives in Settings ->
+        # Profile. Initial comes from the real account name.
+        avatar = QPushButton("M")
+        avatar.setObjectName("profile_avatar")
+        avatar.setFixedSize(32, 32)
+        avatar.setCursor(Qt.CursorShape.PointingHandCursor)
+        avatar.setToolTip("Profile — click for details")
         avatar.setFont(display_font(13, 700))
         avatar.setStyleSheet(
-            f"color: {WHITE}; background: qlineargradient(x1:0, y1:0, "
-            f"x2:1, y2:1, stop:0 #3b82f6, stop:1 #f59e0b); "
-            f"border: 2px solid #2a3340; border-radius: 15px;")
+            f"QPushButton {{ color: {WHITE}; background: "
+            f"qlineargradient(x1:0, y1:0, x2:1, y2:1, "
+            f"stop:0 #2563EB, stop:0.55 #0891B2, stop:1 #F59E0B); "
+            f"border: 2px solid #2a3340; border-radius: 16px; }}"
+            f"QPushButton:hover {{ border: 2px solid {STONIC_CYAN}; }}")
+        avatar.clicked.connect(self._open_profile)
+        self.profile_avatar = avatar
         lay.addWidget(avatar)
+        self._refresh_profile_avatar()
         lay.addSpacing(6)
-        for text, slot in (("—", self.showMinimized),
-                           ("▢", self._toggle_maximise),
-                           ("✕", self.close)):
-            btn = self._flat_btn(text, 13, GREY_TEXT)
+        for icon_name, tip, slot in (
+                ("minus", "Minimize", self.showMinimized),
+                ("square", "Maximize / restore", self._toggle_maximise),
+                ("close", "Close Nova", self.close)):
+            btn = self._flat_btn("", 13, GREY_TEXT)
+            btn.setIcon(icon(icon_name, GREY_TEXT, 15))
+            btn.setIconSize(QSize(15, 15))
+            btn.setToolTip(tip)
             btn.setFixedSize(28, 28)
             btn.clicked.connect(slot)
             lay.addWidget(btn)
@@ -942,14 +1079,14 @@ class MainWindow(QMainWindow):
         title.setStyleSheet(f"color: {STONIC_CYAN}; letter-spacing: 2px;")
         head.addWidget(title)
         head.addStretch()
-        refresh_top = self._flat_btn("↻", 14, GREY_TEXT)
+        refresh_top = self._flat_btn("", 14, GREY_TEXT)
+        refresh_top.setIcon(icon("refresh", GREY_TEXT, 16))
+        refresh_top.setIconSize(QSize(16, 16))
+        refresh_top.setToolTip("Refresh today's picks")
         refresh_top.clicked.connect(self._refresh_headlines)
         head.addWidget(refresh_top)
-        # The mockup's second header icon (☼) — a plain label, like
-        # the mockup's decorative header glyphs.
-        sun = QLabel("☼")
-        sun.setFont(display_font(13))
-        sun.setStyleSheet(f"color: {GREY_TEXT}; background: transparent;")
+        sun = QLabel()
+        sun.setPixmap(icon("globe", GREY_TEXT, 16).pixmap(16, 16))
         head.addWidget(sun)
         lay.addLayout(head)
         # The panel content scrolls instead of squeezing when the
@@ -1034,11 +1171,20 @@ class MainWindow(QMainWindow):
         # title/summary is never cut (the laptop screenshot showed
         # titles clipped at the top and summaries cut mid-line).
         card = _PickCard()
+        card.setObjectName("pick_card")
         card.setCursor(Qt.CursorShape.PointingHandCursor)
+        # Hover = ONE main border on the card only (2026-12-23).
+        # The old unscoped QFrame rule also matched the QLabel
+        # children (QLabel is a QFrame), so hovering painted a
+        # border around the title, summary AND card. Scoped to
+        # #pick_card, labels stay borderless.
         card.setStyleSheet(
-            f"QFrame {{ background: {PANEL_2}; "
+            f"QFrame#pick_card {{ background: {PANEL_2}; "
             f"border: 1px solid {PANEL_BORDER}; border-radius: 12px; }}"
-            f"QFrame:hover {{ border: 1px solid {STONIC_CYAN}; }}")
+            f"QFrame#pick_card:hover {{ background: #111C28; "
+            f"border: 1px solid {STONIC_CYAN}; }}"
+            f"QFrame#pick_card QLabel {{ background: transparent; "
+            f"border: none; }}")
         inner = QVBoxLayout(card)
         inner.setContentsMargins(12, 8, 12, 8)
         inner.setSpacing(4)
@@ -1049,9 +1195,9 @@ class MainWindow(QMainWindow):
         t.setWordWrap(True)
         self._pick_title_labels.append(t)
         top.addWidget(t, 1)
-        arrow = QLabel("↗")
-        arrow.setFont(display_font(13, 700))
-        arrow.setStyleSheet(f"color: {STONIC_CYAN};")
+        arrow = QLabel()
+        arrow.setPixmap(
+            icon("arrow-up-right", STONIC_CYAN, 16).pixmap(16, 16))
         top.addWidget(arrow)
         inner.addLayout(top)
         s = QLabel(summary)
@@ -1099,8 +1245,10 @@ class MainWindow(QMainWindow):
         tlay.addWidget(self.mode_new)
         tlay.addWidget(self.mode_classic)
         top.addWidget(toggle)
-        gear = QPushButton("⚙")
-        gear.setFont(display_font(15))
+        gear = QPushButton()
+        gear.setIcon(icon("settings", WHITE, 18))
+        gear.setIconSize(QSize(18, 18))
+        gear.setToolTip("Settings")
         gear.setCursor(Qt.CursorShape.PointingHandCursor)
         gear.setFixedSize(36, 36)
         gear.setStyleSheet(
@@ -1160,11 +1308,13 @@ class MainWindow(QMainWindow):
         pill_lay = QHBoxLayout(self.status_pill)
         pill_lay.setContentsMargins(14, 6, 8, 6)
         pill_lay.setSpacing(8)
-        self.status_line = QLabel("▮▮▮  Nova is ready")
+        self.status_line = QLabel("Nova is ready")
         self.status_line.setFont(display_font(12, 500))
         self.status_line.setStyleSheet(f"color: {WHITE};")
         pill_lay.addWidget(self.status_line)
-        pill_x = QPushButton("✕")
+        pill_x = QPushButton()
+        pill_x.setIcon(icon("close", GREY_TEXT, 12))
+        pill_x.setIconSize(QSize(12, 12))
         pill_x.setFont(display_font(11, 700))
         pill_x.setCursor(Qt.CursorShape.PointingHandCursor)
         pill_x.setFixedSize(20, 20)
@@ -1196,7 +1346,9 @@ class MainWindow(QMainWindow):
         ctl_row = QHBoxLayout(ctl_widget)
         ctl_row.setContentsMargins(0, 0, 0, 0)
         ctl_row.setSpacing(8)
-        terminate = QPushButton("✕  Terminate")
+        terminate = QPushButton("Terminate")
+        terminate.setIcon(icon("close", "#F87171", 13))
+        terminate.setIconSize(QSize(13, 13))
         terminate.setObjectName("terminate_btn")
         terminate.setFixedHeight(28)
         terminate.setFont(display_font(11, 600))
@@ -1245,7 +1397,10 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(16, 10, 16, 10)
         lay.setSpacing(6)
         head = QHBoxLayout()
-        hub_title = QLabel("●  VISUAL HUB")
+        hub_icon = QLabel()
+        hub_icon.setPixmap(icon("visual", STONIC_CYAN, 16).pixmap(16, 16))
+        head.addWidget(hub_icon)
+        hub_title = QLabel("VISUAL HUB")
         hub_title.setFont(display_font(12, 700))
         hub_title.setStyleSheet(f"color: {STONIC_CYAN}; letter-spacing: 2px;")
         head.addWidget(hub_title)
@@ -1263,7 +1418,9 @@ class MainWindow(QMainWindow):
         tlay = QHBoxLayout(tabs)
         tlay.setContentsMargins(4, 3, 4, 3)
         tlay.setSpacing(2)
-        self.hub_tab_visual = QPushButton("☰  Visual Hub")
+        self.hub_tab_visual = QPushButton("Visual Hub")
+        self.hub_tab_visual.setIcon(icon("visual", WHITE, 15))
+        self.hub_tab_visual.setIconSize(QSize(15, 15))
         self.hub_tab_visual.setFont(display_font(11, 700))
         self.hub_tab_visual.setCursor(Qt.CursorShape.PointingHandCursor)
         self.hub_tab_visual.setStyleSheet(
@@ -1271,7 +1428,9 @@ class MainWindow(QMainWindow):
             f"padding: 4px 14px;")
         self.hub_tab_visual.clicked.connect(
             lambda: self._set_hub_tab("visual"))
-        self.hub_tab_gesture = QPushButton("✋  Gesture")
+        self.hub_tab_gesture = QPushButton("Gesture")
+        self.hub_tab_gesture.setIcon(icon("gesture", GREY_TEXT, 15))
+        self.hub_tab_gesture.setIconSize(QSize(15, 15))
         self.hub_tab_gesture.setFont(display_font(11, 500))
         self.hub_tab_gesture.setCursor(Qt.CursorShape.PointingHandCursor)
         self.hub_tab_gesture.setStyleSheet(
@@ -1282,16 +1441,9 @@ class MainWindow(QMainWindow):
         tlay.addWidget(self.hub_tab_visual)
         tlay.addWidget(self.hub_tab_gesture)
         head.addWidget(tabs)
-        # v5: NO REPORT button here — the approved mockup's hub
-        # header is only "Visual Hub / Gesture". REPORT stays
-        # reachable from NOTES ("Open full report" + history icon).
-        expand = QPushButton("⛶")
-        expand.setFont(display_font(13))
-        expand.setCursor(Qt.CursorShape.PointingHandCursor)
-        expand.setStyleSheet(
-            f"color: {GREY_TEXT}; background: transparent; border: none;")
-        expand.clicked.connect(self._toggle_hub_size)
-        head.addWidget(expand)
+        # NO fullscreen/expand button here (2026-12-23, Muhammad's
+        # order) and no REPORT button — header is Visual Hub /
+        # Gesture only. REPORT stays reachable from NOTES.
         lay.addLayout(head)
         body = QHBoxLayout()
         self._hub_body = body
@@ -1299,10 +1451,13 @@ class MainWindow(QMainWindow):
         self.hub_graphic = IsometricHubWidget()
         # Mockup body grid: 380px graphic column + the text column.
         body.addWidget(self.hub_graphic, 380)
-        text_widget = QWidget()
+        text_widget = QStackedWidget()
         text_widget.setStyleSheet("background: transparent;")
         self._hub_text = text_widget
-        right = QVBoxLayout(text_widget)
+        self._hub_stack = text_widget
+        visual_page = QWidget()
+        visual_page.setStyleSheet("background: transparent;")
+        right = QVBoxLayout(visual_page)
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(6)
         q = QLabel("What do you want to see?")
@@ -1349,6 +1504,8 @@ class MainWindow(QMainWindow):
             right.addWidget(btn)
             self.hub_suggestions.append(btn)
         right.addStretch()
+        text_widget.addWidget(visual_page)
+        text_widget.addWidget(self._build_gesture_page())
         body.addWidget(text_widget, 500)
         self._hub_stacked = False
         lay.addLayout(body, 1)
@@ -1398,24 +1555,133 @@ class MainWindow(QMainWindow):
             self.mode_new.setFont(display_font(12, 500))
 
     def _set_hub_tab(self, tab: str) -> None:
+        compact = getattr(self, "_hub_compact", False)
+        pad = "4px 9px" if compact else "4px 14px"
         active = (f"color: {WHITE}; background: #1A2836; "
-                  f"border-radius: 999px; padding: 4px 14px;")
-        idle = (f"color: {GREY_TEXT}; background: transparent; border: none; "
-                f"padding: 4px 14px;")
+                  f"border-radius: 999px; padding: {pad};")
+        idle = (f"color: {GREY_TEXT}; background: transparent; "
+                f"border: none; padding: {pad};")
+        font_px = 10 if compact else 11
         if tab == "visual":
             self.hub_tab_visual.setStyleSheet(active)
+            self.hub_tab_visual.setIcon(icon("visual", WHITE, 15))
+            self.hub_tab_visual.setFont(display_font(font_px, 700))
             self.hub_tab_gesture.setStyleSheet(idle)
+            self.hub_tab_gesture.setIcon(icon("gesture", GREY_TEXT, 15))
+            self.hub_tab_gesture.setFont(display_font(font_px, 500))
             self.hub_state.setText("Ready")
+            if hasattr(self, "_hub_stack"):
+                self._hub_stack.setCurrentIndex(0)
         else:
             self.hub_tab_gesture.setStyleSheet(active)
+            self.hub_tab_gesture.setIcon(icon("gesture", WHITE, 15))
+            self.hub_tab_gesture.setFont(display_font(font_px, 700))
             self.hub_tab_visual.setStyleSheet(idle)
-            self.hub_state.setText("Gesture — hand tracking off")
+            self.hub_tab_visual.setIcon(icon("visual", GREY_TEXT, 15))
+            self.hub_tab_visual.setFont(display_font(font_px, 500))
+            self._refresh_gesture_status()
+            self.hub_state.setText(self._gesture_state_text)
+            if hasattr(self, "_hub_stack"):
+                self._hub_stack.setCurrentIndex(1)
+        self._hub_tab = tab
 
-    def _toggle_hub_size(self) -> None:
-        if self.hub.minimumHeight() > 300:
-            self.hub.setMinimumHeight(280)
+    def _build_gesture_page(self) -> QWidget:
+        """Gesture tab (2026-12-23): a real, responsive page —
+        honest camera/hand-tracking status, what each gesture
+        will do, and a button into Settings. Hand tracking itself
+        needs a camera + tracking engine; Nova says so plainly
+        instead of pretending gestures already work."""
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        title = QLabel("Gesture control")
+        title.setFont(display_font(17, 700))
+        title.setStyleSheet(f"color: {WHITE};")
+        title.setWordWrap(True)
+        self._gesture_title = title
+        lay.addWidget(title)
+        self.gesture_status = QLabel("")
+        self.gesture_status.setFont(display_font(12, 400))
+        self.gesture_status.setStyleSheet(f"color: {GREY_TEXT};")
+        self.gesture_status.setWordWrap(True)
+        lay.addWidget(self.gesture_status)
+        for name, desc in (
+                ("Open palm — pause / resume",
+                 "Hath uthayein, Nova ruk jaye; dobara dikhayein, "
+                 "phir shuru."),
+                ("Pinch — select / click",
+                 "Angutha aur ungli milayein, screen par click."),
+                ("Swipe — next / back",
+                 "Hath left/right ghumayein, agla ya pichla page.")):
+            row = QHBoxLayout()
+            row.setSpacing(10)
+            ic = QLabel()
+            ic.setPixmap(icon("gesture", STONIC_CYAN, 18).pixmap(18, 18))
+            row.addWidget(ic)
+            texts = QVBoxLayout()
+            texts.setSpacing(1)
+            t = QLabel(name)
+            t.setFont(display_font(13, 600))
+            t.setStyleSheet(f"color: {WHITE};")
+            t.setWordWrap(True)
+            texts.addWidget(t)
+            d = QLabel(desc)
+            d.setFont(display_font(11, 400))
+            d.setStyleSheet(f"color: {GREY_TEXT};")
+            d.setWordWrap(True)
+            texts.addWidget(d)
+            row.addLayout(texts, 1)
+            lay.addLayout(row)
+        btn = QPushButton("Camera settings")
+        btn.setIcon(icon("camera", "#050508", 15))
+        btn.setIconSize(QSize(15, 15))
+        btn.setFont(display_font(12, 700))
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setStyleSheet(
+            f"color: #050508; background: {STONIC_CYAN}; "
+            f"border: none; border-radius: 999px; padding: 8px 16px;")
+        btn.clicked.connect(
+            lambda: self._open_overlay("SETTING", page="awareness"))
+        self.gesture_settings_btn = btn
+        lay.addWidget(btn)
+        lay.addStretch()
+        self._refresh_gesture_status()
+        scroll = QScrollArea()
+        scroll.setObjectName("gesture_scroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollBar:vertical { background: transparent; width: 6px; }"
+            "QScrollBar::handle:vertical { background: #2A3648;"
+            " border-radius: 3px; min-height: 24px; }")
+        scroll.setWidget(page)
+        scroll.viewport().setStyleSheet("background: transparent;")
+        return scroll
+
+    def _refresh_gesture_status(self) -> None:
+        camera_on = bool(self.agent.config.get(
+            "camera", "enabled", default=False))
+        if camera_on:
+            text = ("Camera ON hai, lekin hand-tracking engine "
+                    "abhi installed nahi — gestures abhi kaam nahi "
+                    "karte. Engine aate hi yehi page live ho jayega; "
+                    "tab tak voice aur Nova Sky se control karein.")
+            state = "Gesture — tracking engine pending"
         else:
-            self.hub.setMinimumHeight(480)
+            text = ("Camera OFF hai (Settings → Awareness & "
+                    "Camera). Gesture control ke liye camera ON "
+                    "aur hand-tracking engine dono chahiye — engine "
+                    "abhi installed nahi, is liye Nova jhoot nahi "
+                    "bolta ke gestures chal rahe hain.")
+            state = "Gesture — camera off"
+        if hasattr(self, "gesture_status"):
+            self.gesture_status.setText(text)
+        self._gesture_state_text = state
 
     # ── right: VOICE / NOTES ───────────────────────────────────────────────
     def _build_right_panel(self) -> QWidget:
@@ -1442,23 +1708,29 @@ class MainWindow(QMainWindow):
         head.addStretch()
         # Small call entry (the top-bar Call button moved here):
         # a quiet icon button, not a loud pill.
-        self.call_entry = self._flat_btn("☎", 14, GREY_TEXT)
+        self.call_entry = self._flat_btn("", 14, GREY_TEXT)
+        self.call_entry.setIcon(icon("call", GREY_TEXT, 17))
+        self.call_entry.setIconSize(QSize(17, 17))
         self.call_entry.setObjectName("call_entry")
         self.call_entry.setToolTip("Call — Nova Remote (in-app voice call)")
         self.call_entry.clicked.connect(self._open_call)
         head.addWidget(self.call_entry)
-        new_chat = self._flat_btn("+", 16, GREY_TEXT)
+        new_chat = self._flat_btn("", 16, GREY_TEXT)
+        new_chat.setIcon(icon("plus", GREY_TEXT, 17))
+        new_chat.setIconSize(QSize(17, 17))
+        new_chat.setToolTip("New conversation")
         self._right_new_chat = new_chat
         new_chat.clicked.connect(self._new_conversation)
         head.addWidget(new_chat)
-        history = self._flat_btn("⟳", 14, GREY_TEXT)
+        history = self._flat_btn("", 14, GREY_TEXT)
+        history.setIcon(icon("history", GREY_TEXT, 17))
+        history.setIconSize(QSize(17, 17))
+        history.setToolTip("Daily report / history")
         self._right_history = history
         history.clicked.connect(lambda: self._open_overlay("REPORT"))
         head.addWidget(history)
-        expand = self._flat_btn("⛶", 13, GREY_TEXT)
-        self._right_expand = expand
-        expand.clicked.connect(self._toggle_fullscreen)
-        head.addWidget(expand)
+        # NO fullscreen button in the chatbot panel (2026-12-23,
+        # Muhammad's order). Window maximise stays in the top bar.
         lay.addLayout(head)
         # Stacked pages: VOICE (intro + chat board) / NOTES (report).
         self.right_stack = QStackedWidget()
@@ -1517,6 +1789,10 @@ class MainWindow(QMainWindow):
         self.team_body.setFont(display_font(12, 400))
         self.team_body.setStyleSheet(f"color: {GREY_TEXT};")
         self.team_body.setWordWrap(True)
+        self.team_body.setSizePolicy(QSizePolicy.Policy.Expanding,
+                            QSizePolicy.Policy.Minimum)
+        self.team_body.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
         nlay.addWidget(self.team_body)
         ask_team = QPushButton("Ask the agent team…")
         ask_team.setFont(display_font(12, 600))
@@ -1535,6 +1811,10 @@ class MainWindow(QMainWindow):
         self.tasks_body.setFont(display_font(12, 400))
         self.tasks_body.setStyleSheet(f"color: {GREY_TEXT};")
         self.tasks_body.setWordWrap(True)
+        self.tasks_body.setSizePolicy(QSizePolicy.Policy.Expanding,
+                            QSizePolicy.Policy.Minimum)
+        self.tasks_body.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
         nlay.addWidget(self.tasks_body)
         # Add a reminder (real reminder tool: in-process list +
         # Windows Task Scheduler when on Windows).
@@ -1550,6 +1830,12 @@ class MainWindow(QMainWindow):
         self.reminder_when = QComboBox()
         self.reminder_when.addItems(["in 30 min", "in 1 hour",
                                      "tomorrow morning 08:00"])
+        self.reminder_when.setFont(display_font(12, 500))
+        self.reminder_when.setMinimumHeight(34)
+        self.reminder_when.setStyleSheet(
+            f"background: #1A2432; color: {WHITE}; "
+            f"border: 1px solid {PANEL_BORDER}; border-radius: 10px; "
+            f"padding: 6px 8px;")
         rem_row.addWidget(self.reminder_when, 1)
         rem_add = QPushButton("Add")
         rem_add.setFont(display_font(12, 700))
@@ -1569,6 +1855,10 @@ class MainWindow(QMainWindow):
         self.notes_body.setFont(display_font(12, 400))
         self.notes_body.setStyleSheet(f"color: {GREY_TEXT};")
         self.notes_body.setWordWrap(True)
+        self.notes_body.setSizePolicy(QSizePolicy.Policy.Expanding,
+                            QSizePolicy.Policy.Minimum)
+        self.notes_body.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
         nlay.addWidget(self.notes_body)
         open_report = QPushButton("Open full report")
         open_report.setFont(display_font(12, 700))
@@ -1578,7 +1868,9 @@ class MainWindow(QMainWindow):
             f"padding: 10px;")
         open_report.clicked.connect(lambda: self._open_overlay("REPORT"))
         nlay.addWidget(open_report)
-        back = QPushButton("← Back to voice")
+        back = QPushButton("Back to voice")
+        back.setIcon(icon("arrow-left", GREY_TEXT, 14))
+        back.setIconSize(QSize(14, 14))
         back.setFont(display_font(12, 500))
         back.setCursor(Qt.CursorShape.PointingHandCursor)
         back.setStyleSheet(
@@ -1586,7 +1878,30 @@ class MainWindow(QMainWindow):
         back.clicked.connect(lambda: self._set_right_tab("voice"))
         nlay.addWidget(back)
         nlay.addStretch()
-        self.right_stack.addWidget(notes_page)
+        notes_scroll = QScrollArea()
+        notes_scroll.setObjectName("notes_scroll")
+        notes_scroll.setWidgetResizable(True)
+        notes_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        notes_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        notes_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        notes_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollBar:vertical { background: transparent; width: 6px; }"
+            "QScrollBar::handle:vertical { background: #2A3648;"
+            " border-radius: 3px; min-height: 24px; }"
+            "QScrollBar::handle:vertical:hover { background: #22D3EE; }"
+            "QScrollBar::add-line:vertical, "
+            "QScrollBar::sub-line:vertical { height: 0; }"
+            "QScrollBar::add-page:vertical, "
+            "QScrollBar::sub-page:vertical { background: transparent; }")
+        notes_scroll.setWidget(notes_page)
+        notes_scroll.viewport().setStyleSheet(
+            "background: transparent;")
+        self.notes_scroll = notes_scroll
+        self._notes_page = notes_page
+        self.right_stack.addWidget(notes_scroll)
         lay.addWidget(self.right_stack, 1)
         # Voice controls: a slim row ABOVE the input, ALWAYS
         # visible (Step 1) so real voice can be started from the
@@ -1599,8 +1914,10 @@ class MainWindow(QMainWindow):
         mic_row = QHBoxLayout(mic_widget)
         mic_row.setContentsMargins(0, 0, 0, 0)
         mic_row.setSpacing(6)
-        self.mic_btn = QPushButton("🎙  Start voice")
+        self.mic_btn = QPushButton("Start voice")
         self.mic_btn.setObjectName("mic_btn")
+        self.mic_btn.setIcon(icon("mic", STONIC_CYAN, 14))
+        self.mic_btn.setIconSize(QSize(14, 14))
         self.mic_btn.setFixedHeight(28)
         self.mic_btn.setFont(mono_font(10))
         self.mic_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1645,6 +1962,33 @@ class MainWindow(QMainWindow):
         mic_row.addWidget(self.mic_btn)
         mic_row.addWidget(self.hands_free_btn)
         mic_row.addWidget(self.interrupt_btn)
+        # Nova Sky (2026-12-21 prototype): Skydive-style computer
+        # control entry, Nova name + Nova cyan theme. Opens the
+        # demo desktop control today; real desktop only after
+        # demo pass + Muhammad's explicit OK (Safety Guard).
+        self.nova_sky_btn = QPushButton("Nova Sky")
+        # Official Nova Sky logo (Split N, chosen 2026-12-22):
+        # navy variant reads crisp on the cyan button.
+        _sky_logo = (Path(__file__).resolve().parent.parent.parent
+                     / "assets" / "nova-sky-logo-navy-tight.png")
+        if _sky_logo.exists():
+            self.nova_sky_btn.setIcon(QIcon(str(_sky_logo)))
+            self.nova_sky_btn.setIconSize(QSize(16, 16))
+        self.nova_sky_btn.setObjectName("nova_sky_btn")
+        self.nova_sky_btn.setFixedHeight(28)
+        self.nova_sky_btn.setFont(mono_font(10))
+        self.nova_sky_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.nova_sky_btn.setToolTip(
+            "Nova Sky: Nova operates the screen step by step, "
+            "annotated before every click. Say 'Nova Sky, "
+            "browser kholo' or click here.")
+        self.nova_sky_btn.setStyleSheet(
+            f"color: #050508; background: {STONIC_CYAN}; "
+            f"border: 1px solid {STONIC_CYAN}; "
+            f"border-radius: 999px; padding: 3px 12px; "
+            f"font-weight: 700;")
+        self.nova_sky_btn.clicked.connect(self._open_nova_sky)
+        mic_row.addWidget(self.nova_sky_btn)
         mic_row.addStretch()
         self._mic_row = mic_widget
         lay.addWidget(mic_widget)
@@ -1667,17 +2011,21 @@ class MainWindow(QMainWindow):
             f"padding: 6px 8px; color: {WHITE};")
         self.input.returnPressed.connect(self._send_typed)
         input_row.addWidget(self.input, 1)
-        attach = QPushButton("📎")
+        attach = QPushButton()
+        attach.setIcon(icon("attach", GREY_TEXT, 17))
+        attach.setIconSize(QSize(17, 17))
+        attach.setToolTip("Attach a file")
         attach.setFixedSize(30, 30)
-        attach.setFont(QFont("Segoe UI Symbol", 13))
         attach.setCursor(Qt.CursorShape.PointingHandCursor)
         attach.setStyleSheet(
             f"background: transparent; color: {GREY_TEXT}; border: none;")
         attach.clicked.connect(self._attach_file)
         input_row.addWidget(attach)
-        send = QPushButton("↑")
+        send = QPushButton()
+        send.setIcon(icon("send", "#d1d5db", 16))
+        send.setIconSize(QSize(16, 16))
+        send.setToolTip("Send")
         send.setFixedSize(30, 30)
-        send.setFont(display_font(14, 700))
         send.setCursor(Qt.CursorShape.PointingHandCursor)
         send.setStyleSheet(
             f"background: #1c2531; color: #d1d5db; border-radius: 8px;")
@@ -1828,10 +2176,28 @@ class MainWindow(QMainWindow):
         self.show()
 
     def _toggle_awareness(self, on: bool) -> None:
-        """Awareness pill toggle (ToggleSwitch.toggled)."""
+        """Awareness pill: real engine on/off (2026-12-21).
+        ON = context watch + suggestions; OFF = privacy, clear."""
         on = bool(on)
-        self.agent.config.set("awareness", "enabled", value=on)
+        msg = self.agent.set_awareness(on)
         self._log_line("Awareness on" if on else "Awareness off")
+        self._add_chat_bubble("nova", msg, "awareness")
+        timer = getattr(self, "_awareness_timer", None)
+        if timer is not None:
+            if on and not timer.isActive():
+                timer.start()
+            elif not on:
+                timer.stop()
+
+    def _awareness_tick(self) -> None:
+        """Watch tick: active-window title -> suggestion bubble."""
+        try:
+            sug = self.agent.awareness.check_now()
+        except Exception:
+            sug = None
+        if sug is not None:
+            self._add_chat_bubble(
+                "nova", "Awareness: " + sug.text, "awareness")
 
     def _open_call(self) -> None:
         dlg = CallDialog(self, self.agent)
@@ -1854,6 +2220,8 @@ class MainWindow(QMainWindow):
         self.agent.on_say = self._on_say
         self.agent.on_state = lambda s: self._state_sig.emit(s)
         self.agent.on_log = lambda t: self._log_sig.emit(t)
+        self.agent.on_trace = lambda row: self._trace_sig.emit(row)
+        self.agent.on_team = lambda d: self._team_sig.emit(d)
 
     @staticmethod
     def _rms_level(pcm: bytes) -> float:
@@ -1959,6 +2327,36 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(50, self._scroll_chat_to_bottom)
         return body, meta
 
+    def _add_trace_board(self, row: dict) -> None:
+        """Trace View (Day 22): glowing nodes board chat mein."""
+        board = TraceNodesWidget(row)
+        row_lay = QHBoxLayout()
+        row_lay.addWidget(board, 4)
+        row_lay.addStretch()
+        self.chat_layout.insertLayout(
+            self.chat_layout.count() - 1, row_lay)
+        QTimer.singleShot(50, self._scroll_chat_to_bottom)
+
+    def _add_team_board(self, data: dict) -> None:
+        """7-Agent Team Board (Day 24): cards chat mein."""
+        board = TeamCardsWidget(data)
+        row_lay = QHBoxLayout()
+        row_lay.addWidget(board, 4)
+        row_lay.addStretch()
+        self.chat_layout.insertLayout(
+            self.chat_layout.count() - 1, row_lay)
+        QTimer.singleShot(50, self._scroll_chat_to_bottom)
+
+    def _add_home_board(self, data: dict) -> None:
+        """Home Dashboard (Day 25): home screen board chat mein."""
+        board = HomeDashboardWidget(data)
+        row_lay = QHBoxLayout()
+        row_lay.addWidget(board, 4)
+        row_lay.addStretch()
+        self.chat_layout.insertLayout(
+            self.chat_layout.count() - 1, row_lay)
+        QTimer.singleShot(50, self._scroll_chat_to_bottom)
+
     def _scroll_chat_to_bottom(self) -> None:
         bar = self.chat_area.verticalScrollBar()
         bar.setValue(bar.maximum())
@@ -1973,20 +2371,20 @@ class MainWindow(QMainWindow):
         'Opening the voice channel...' forever; that text is only
         the connecting state."""
         mapping = {
-            "idle": ("SYSTEM READY", "▮▮▮  Nova is ready", "idle"),
+            "idle": ("SYSTEM READY", "Nova is ready", "idle"),
             "connecting": ("CONNECTING",
-                           "▮▮▮  Opening the voice channel...",
+                           "Opening the voice channel...",
                            "thinking"),
-            "listening": ("LISTENING", "▮▮▮  LISTENING", "listening"),
-            "thinking": ("THINKING", "▮▮▮  THINKING", "thinking"),
-            "speaking": ("SPEAKING", "▮▮▮  SPEAKING", "speaking"),
+            "listening": ("LISTENING", "LISTENING", "listening"),
+            "thinking": ("THINKING", "THINKING", "thinking"),
+            "speaking": ("SPEAKING", "SPEAKING", "speaking"),
             "interrupted": ("INTERRUPTED", "Interrupted — boliye",
                             "listening"),
             "error": ("ERROR", "Voice mein masla aa gaya", "idle"),
-            "closed": ("SYSTEM READY", "▮▮▮  Nova is ready", "idle"),
+            "closed": ("SYSTEM READY", "Nova is ready", "idle"),
         }
         chip, status, fig_state = mapping.get(
-            state, ("SYSTEM READY", "▮▮▮  Nova is ready", "idle"))
+            state, ("SYSTEM READY", "Nova is ready", "idle"))
         self._state = state
         self.state_chip.setText(chip)
         self.status_pill.show()
@@ -2028,6 +2426,29 @@ class MainWindow(QMainWindow):
         if not text:
             return
         self.input.clear()
+        from ..nova_sky import parse_sky_command as _sky_parse
+        _sky_cmd = _sky_parse(text)
+        if _sky_cmd and _sky_cmd["action"] == "activate":
+            self._add_chat_bubble("user", text, "typed")
+            self._open_nova_sky(_sky_cmd["task"])
+            return
+        if _sky_cmd and _sky_cmd["action"] == "deactivate":
+            if self._sky:
+                self._sky.close_sky()
+            return
+        # Practical computer command (2026-12-23): typed commands
+        # EXECUTE in code even while Live voice is on — never
+        # handed to the voice model, which could refuse or falsely
+        # claim "khol diya". The result bubble is the honest report.
+        from .. import full_computer as _fc
+        if _fc.parse_command(text) is not None and not (
+                getattr(self, "_sky", None) is not None
+                and self._sky.isVisible()):
+            self._add_chat_bubble("user", text, "typed")
+            threading.Thread(target=self._run_full_computer,
+                             args=(text,), daemon=True,
+                             name="nova-full-computer").start()
+            return
         if self._voice is not None or self._voice_starting:
             # Typed while Live voice is active goes INTO the voice
             # session — the agent text/TTS path does not also run,
@@ -2068,20 +2489,45 @@ class MainWindow(QMainWindow):
             self._state_sig.emit("error")
             self._state_sig.emit("listening")
 
-    def _open_overlay(self, name: str) -> None:
-        overlay = {"MEMORY": MemoryOverlay, "SKILLS": SkillsOverlay,
-                   "CHARACTER": CharacterOverlay,
-                   "REPORT": ReportOverlay,
-                   "SETTING": SettingsOverlay}[name](self, self.agent)
-        overlay.exec()
-        # Settings may have changed the voice / PTT key / personality.
-        self._refresh_voice()
-
-    def _toggle_fullscreen(self) -> None:
-        if self.isFullScreen():
-            self.showNormal()
+    def _open_overlay(self, name: str, page: str = "profile") -> None:
+        if name == "SETTING":
+            overlay = SettingsOverlay(self, self.agent, page=page)
         else:
-            self.showFullScreen()
+            overlay = {"MEMORY": MemoryOverlay,
+                       "SKILLS": SkillsOverlay,
+                       "CHARACTER": CharacterOverlay,
+                       "REPORT": ReportOverlay}[name](self, self.agent)
+        overlay.exec()
+        # Settings may have changed voice / PTT / profile / camera.
+        self._refresh_voice()
+        self._refresh_profile_avatar()
+        if hasattr(self, "gesture_status"):
+            self._refresh_gesture_status()
+            if getattr(self, "_hub_tab", "visual") == "gesture":
+                self.hub_state.setText(self._gesture_state_text)
+
+    def _refresh_profile_avatar(self) -> None:
+        """Avatar initial from the real account name (M for
+        Muhammad), refreshed after profile edits."""
+        btn = getattr(self, "profile_avatar", None)
+        if btn is None:
+            return
+        name = self._user_full_name()
+        initial = (name[:1] or "M").upper()
+        btn.setText(initial)
+        btn.setToolTip(
+            f"{name} — profile details" if name
+            else "Profile — click for details")
+
+    def _open_profile(self) -> None:
+        """Click the avatar -> profile detail; Edit -> Settings."""
+        overlay = ProfileOverlay(self, self.agent)
+        want_edit = {"yes": False}
+        overlay.edit_requested.connect(
+            lambda: want_edit.__setitem__("yes", True))
+        overlay.exec()
+        if want_edit["yes"]:
+            self._open_overlay("SETTING", page="profile")
 
     # ── daily picks ("Three things for you today") ─────────────────────────
     def _refresh_headlines(self) -> None:
@@ -2300,10 +2746,11 @@ class MainWindow(QMainWindow):
             "aloud. Do not mention this note.]")
 
     def _auto_start_voice(self) -> None:
-        """Dashboard opened: start always-listening voice by
-        itself. No button press needed, ever."""
-        if self._auto_voice_cancelled:
+        """Dashboard opened / reconnect: start always-listening
+        voice by itself. No button press needed, ever."""
+        if not self._voice_guard.desired_on:
             return
+        self._auto_voice_cancelled = False
         if self._voice is not None or self._voice_starting:
             return
         self._start_voice(mode="hands_free")
@@ -2350,14 +2797,190 @@ class MainWindow(QMainWindow):
                 "are, and ask what help they need today. "
                 "Occasionally ask about their studies, work or "
                 "day like a friend would — one question at a "
-                "time, never an interrogation.")
+                "time, never an interrogation. You CAN operate "
+                "the computer: open the browser and apps, search "
+                "in a new tab, open files, type and click — the "
+                "app executes these commands itself and posts the "
+                "REAL result in chat. NEVER refuse computer work, "
+                "never say you have a limit or cannot open the "
+                "browser. Also NEVER claim you already did it "
+                "('khol diya' / 'done') — you do not execute it, "
+                "the app does; say 'kar rahi hoon, result chat "
+                "mein aayega' and let the app report honestly, "
+                "success or failure. Only send/delete/pay need "
+                "the user's approval first.")
+
+    # -- Front Activation + Background Presence (Day 18) -------
+    def _setup_tray(self) -> None:
+        """System-tray presence: X hides Nova here (voice keeps
+        running) so 'Hey Nova' works from any app. Real quit is
+        in the tray menu — never trapped. No tray on this system
+        = close behaves normally, honestly."""
+        try:
+            if not QSystemTrayIcon.isSystemTrayAvailable():
+                return
+            icon_path = (Path(__file__).resolve().parents[2]
+                         / "assets" / "nova-app-icon.png")
+            tray_icon = QIcon(str(icon_path)) \
+                if icon_path.exists() else QIcon()
+            self._tray = QSystemTrayIcon(tray_icon, self)
+            self._tray.setToolTip(
+                "Nova — background mein sun rahi hai. "
+                "'Hey Nova' bolein, samne aa jayegi.")
+            menu = QMenu(self)
+            open_action = menu.addAction("Open Nova")
+            open_action.triggered.connect(
+                lambda: self._bring_to_front("tray"))
+            menu.addSeparator()
+            quit_action = menu.addAction("Quit Nova")
+            quit_action.triggered.connect(self._quit_nova)
+            self._tray.setContextMenu(menu)
+            self._tray.activated.connect(
+                lambda reason: self._bring_to_front("tray")
+                if reason in (
+                    QSystemTrayIcon.ActivationReason.Trigger,
+                    QSystemTrayIcon.ActivationReason.DoubleClick)
+                else None)
+            self._tray.show()
+        except Exception:
+            self._tray = None
+
+    def _bring_to_front(self, source: str = "voice") -> bool:
+        """Show + raise + activate the dashboard. Returns True
+        when the window was asked to come forward."""
+        try:
+            if self.isMinimized():
+                self.showNormal()
+            else:
+                self.show()
+            self.raise_()
+            self.activateWindow()
+            self._last_front_at = time.time()
+            try:
+                from ..plugins import front_activation as _fa
+                _fa.note_activation(
+                    self.agent.session_memory(), source=source)
+            except Exception:
+                pass
+            return True
+        except Exception:
+            return False
+
+    def _quit_nova(self) -> None:
+        """Real quit from the tray menu (closeEvent then runs
+        the normal voice shutdown)."""
+        self._quitting = True
+        if self._tray is not None:
+            self._tray.hide()
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+
+    def _maybe_front_activation(self, text: str) -> None:
+        """Final user voice transcript: strong wake phrase brings
+        Nova to the front (enabled + cooldown in the plugin)."""
+        try:
+            from ..plugins import front_activation as _fa
+            activate, _rest = _fa.should_activate(
+                text, self.agent.session_memory(),
+                last_at=self._last_front_at)
+            if activate:
+                self._bring_to_front("voice")
+        except Exception:
+            pass
+
+    def _open_nova_sky(self, task: str = "") -> None:
+        """Nova Sky (2026-12-22 rebuild): dashboard steps aside,
+        glass pill + edge glow + bubbles take the screen; real
+        full-computer actions run from voice/typed commands,
+        send/delete/pay pause on the amber approval card."""
+        if self._sky is None:
+            self._sky = NovaSkyOverlay()
+            self._sky.command_submitted.connect(
+                self._run_sky_command)
+            self._sky.closed.connect(self._on_sky_closed)
+        self._sky.show()
+        self._sky.raise_()
+        self._sky.activateWindow()
+        self._sky.set_state("listening")
+        self._sky.add_bubble(
+            "nova", "Nova Sky on hai. Bolo kya karna hai — "
+            "browser, app, search, file, sab kar dungi.")
+        self.showMinimized()
+        if task:
+            self._sky.add_bubble("user", task)
+            self._run_sky_command(task)
+
+    def _on_sky_closed(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        self._add_chat_bubble(
+            "nova", "Nova Sky band kar diya.", "nova sky")
+
+    def _on_sky_update(self, kind: str, text: str) -> None:
+        if self._sky is None:
+            return
+        if kind == "state":
+            self._sky.set_state(text)
+        elif kind == "bubble":
+            self._sky.add_bubble("nova", text)
+        elif kind == "run_done":
+            self._sky.finish_agent_run(True)
+        elif kind == "run_error":
+            self._sky.finish_agent_run(False)
+
+    def _run_sky_command(self, text: str) -> None:
+        from ..nova_sky import parse_sky_command
+        sky = parse_sky_command(text)
+        if sky and sky["action"] == "deactivate":
+            if self._sky:
+                self._sky.close_sky()
+            return
+        if sky and sky["action"] == "activate":
+            if sky["task"]:
+                text = sky["task"]
+            else:
+                return
+        if self._sky:
+            self._sky.set_state("working")
+            self._sky.start_agent_run(text)
+        threading.Thread(target=self._sky_worker, args=(text,),
+                         daemon=True, name="nova-sky").start()
+
+    def _sky_worker(self, text: str) -> None:
+        ok = True
+        try:
+            reply = self.agent.handle_text(text, "nova-sky")
+        except Exception as exc:
+            ok = False
+            reply = f"Kaam nahi hua: {exc}"
+        self._sky_sig.emit("run_done" if ok else "run_error", "")
+        if reply:
+            self._sky_sig.emit("bubble", str(reply))
+            self._chat_sig.emit("nova", str(reply), "nova sky")
+        self._sky_sig.emit("state", "done")
+        QTimer.singleShot(
+            2600, lambda: self._sky_sig.emit("state", "listening"))
 
     def _toggle_mic(self) -> None:
-        """Start/Stop voice button (always visible above the input)."""
+        """Start/Stop voice button — explicit user intent only."""
         if self._voice is not None or self._voice_starting:
+            self._voice_guard.user_stopped()
             self._terminate_voice()
         else:
-            self._start_voice()
+            self._voice_guard.user_started()
+            self._start_voice(mode="hands_free")
+
+    def _schedule_voice_reconnect(self) -> None:
+        """Session dropped by itself: reconnect, never sit silent."""
+        delay = self._voice_guard.session_ended_unexpectedly()
+        if delay is None:
+            return
+        self.mic_btn.setText("Stop voice")
+        self._set_state("connecting")
+        self._reconnect_timer.start(delay)
 
     def _start_voice(self, mode: str | None = None,
                      ptt_pressed: bool = False) -> None:
@@ -2428,7 +3051,7 @@ class MainWindow(QMainWindow):
         self._live = controller
         self._voice_starting = True
         self._pending_ptt_pressed = bool(ptt_pressed)
-        self.mic_btn.setText("■  Stop voice")
+        self.mic_btn.setText("Stop voice")
         self._set_state("connecting")
 
         def run() -> None:
@@ -2457,6 +3080,7 @@ class MainWindow(QMainWindow):
         if gen != self._voice_gen or self._voice is None:
             return
         self._voice_starting = False
+        self._voice_guard.session_started_ok()
         # Sync mode with the toggle (it may have been flipped
         # while connecting).
         desired = ("hands_free" if self.hands_free_btn.isChecked()
@@ -2496,12 +3120,13 @@ class MainWindow(QMainWindow):
         self._pending_voice_texts = []
         self._ptt_held = False
         self._ptt_key_on = False
-        self.mic_btn.setText("🎙  Start voice")
-        # Full plain Roman Urdu error in a bubble (deduped against
-        # an on_error for the same failure), then back to idle —
-        # text chat still works.
+        # Never auto-stop: show error once, then auto-reconnect.
         self._show_voice_error(message)
-        self._set_state("idle")
+        if self._voice_guard.desired_on:
+            self._schedule_voice_reconnect()
+        else:
+            self.mic_btn.setText("Start voice")
+            self._set_state("idle")
 
     def _show_voice_error(self, message: str) -> None:
         message = (message or "").strip()
@@ -2532,8 +3157,12 @@ class MainWindow(QMainWindow):
                 self._voice = None
                 self._live = None
                 self._live_bubbles = {}
-                self.mic_btn.setText("🎙  Start voice")
-            self._set_state("idle")
+            if self._voice_guard.desired_on:
+                # Dropped by itself — reconnect, do NOT switch off.
+                self._schedule_voice_reconnect()
+            else:
+                self.mic_btn.setText("Start voice")
+                self._set_state("idle")
             return
         self._set_state(state)
 
@@ -2559,6 +3188,15 @@ class MainWindow(QMainWindow):
         if not text:
             return
         who = "user" if who == "user" else "nova"
+        if who == "user" and final:
+            heard = self._voice_guard.heard(text)
+            if heard == "stop":
+                self._terminate_voice()
+                return
+            if heard == "hey" and self._voice is None:
+                self._start_voice(mode="hands_free")
+            # Day 18: 'Hey Nova' from any app -> dashboard front.
+            self._maybe_front_activation(text)
         if (who == "user" and self._pending_typed_echo
                 and text == self._pending_typed_echo):
             # Echo of a typed-while-live message already in chat.
@@ -2584,7 +3222,45 @@ class MainWindow(QMainWindow):
             self._live_bubbles.pop(who, None)
             if who == "nova":
                 self._last_voice_text = text
+            if who == "user":
+                # Full computer: a spoken computer command is
+                # EXECUTED by the app (deterministic routing),
+                # not left to the voice model to refuse.
+                try:
+                    from ..nova_sky import parse_sky_command as _sp
+                    _sc = _sp(text)
+                    if _sc and _sc["action"] == "activate":
+                        self._open_nova_sky(_sc["task"])
+                    elif _sc and _sc["action"] == "deactivate":
+                        if self._sky:
+                            self._sky.close_sky()
+                    elif self._sky is not None and self._sky.isVisible():
+                        self._sky.add_bubble("user", text)
+                        self._run_sky_command(text)
+                except Exception:
+                    pass
+                try:
+                    from .. import full_computer as _fc
+                    _sky_on = (getattr(self, "_sky", None) is not None
+                               and self._sky.isVisible())
+                    if not _sky_on and _fc.parse_command(text) is not None:
+                        threading.Thread(
+                            target=self._run_full_computer,
+                            args=(text,), daemon=True).start()
+                except Exception:
+                    pass
         QTimer.singleShot(50, self._scroll_chat_to_bottom)
+
+    def _run_full_computer(self, text: str) -> None:
+        try:
+            reply = self.agent.plugins.run(
+                "computer_control",
+                {"action": "full", "text": text},
+                session_memory=self.agent.session_memory())
+        except Exception as exc:
+            reply = f"Computer kaam nahi hua: {exc}"
+        if reply:
+            self._chat_sig.emit("nova", str(reply), "computer")
 
     def _on_voice_text(self, text: str) -> None:
         """Model text with no duplicate of the spoken transcript."""
@@ -2668,6 +3344,7 @@ class MainWindow(QMainWindow):
         here, on the Qt thread."""
         self._voice_gen += 1
         self._auto_voice_cancelled = True
+        self._reconnect_timer.stop()
         if self._auto_voice_timer is not None:
             self._auto_voice_timer.stop()
         if self._voice is not None or self._voice_starting:
@@ -2684,7 +3361,7 @@ class MainWindow(QMainWindow):
         self._ptt_key_on = False
         self._live_bubbles = {}
         self._level_queue = []
-        self.mic_btn.setText("🎙  Start voice")
+        self.mic_btn.setText("Start voice")
         self.ptt.setText("●  PTT")
         if controller is not None:
             def stop() -> None:
@@ -2697,6 +3374,26 @@ class MainWindow(QMainWindow):
         self._set_state("idle")
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        # Day 18 Background Presence: X hides Nova to the tray
+        # (voice keeps running, 'Hey Nova' brings it back) —
+        # unless the user really quit from the tray menu, tray
+        # is unavailable, or the feature was switched off.
+        if not self._quitting and self._tray is not None:
+            try:
+                from ..plugins import front_activation as _fa
+                if _fa.tray_on_close(self.agent.session_memory()):
+                    event.ignore()
+                    self.hide()
+                    if not self._tray_hint_shown:
+                        self._tray_hint_shown = True
+                        self._tray.showMessage(
+                            "Nova background mein hai",
+                            "'Hey Nova' bolein, main samne aa "
+                            "jaungi. Poori band karne ke liye tray "
+                            "icon -> Quit Nova.")
+                    return
+            except Exception:
+                pass
         # Stop voice cleanly on close (bounded wait so the mic /
         # session really close before the process goes away).
         if self._auto_voice_timer is not None:
@@ -2719,6 +3416,176 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
+def _build_update_dialog(info, parent=None):
+    """Fresh-open update dialog: sirf do button — Update / Skip.
+    Screenshot script bhi yahi asal dialog render karti hai."""
+    from .. import updater
+    box = QMessageBox(parent)
+    box.setWindowTitle("Nova update — naya version tayyar hai")
+    box.setIcon(QMessageBox.Icon.Information)
+    text = (updater.notify_text(info) +
+            "\n\nUpdate abhi lag jayega, phir restart ka "
+            "poochha jayega. Skip karne par ye version "
+            "dobara nahi dikhega — is se naya version "
+            "aayega to tab dikhega.")
+    if info.notes:
+        # Notes text mein hi — button sirf do rahen ge: Update/Skip.
+        text += "\n\n" + info.notes.strip()[:400]
+    box.setText(text)
+    update_btn = box.addButton("Update",
+                               QMessageBox.ButtonRole.AcceptRole)
+    skip_btn = box.addButton("Skip",
+                             QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(update_btn)
+    box.setEscapeButton(skip_btn)
+    return box, update_btn, skip_btn
+
+
+class _UpdateChecker(QObject):
+    """Auto-update, sirf fresh open par (Muhammad order 2026-12-22):
+
+    - Check process launch par ek hi dafa background mein hota hai.
+    - Prompt sirf dashboard/session shuru hone se pehle dikhta hai
+      (prompt_before_session). Chalti hui session mein popup kabhi
+      nahi aata — check ka result late aaye to wo is session ke
+      liye ruk jata hai aur agle fresh open par dikhta hai.
+    - Button sirf Update / Skip. Skip version config
+      (updates.skipped_version) mein save ho jata hai aur dobara
+      nahi dikhta; us se naya version dikhega.
+    - Check fail/offline ho to khamoshi, Nova normal chalta hai."""
+
+    _done = pyqtSignal(object)      # result dict / error str
+
+    def __init__(self, parent=None, config=None):
+        super().__init__(parent)
+        from .. import updater
+        self._config = config
+        skipped = ""
+        try:
+            if config is not None:
+                skipped = config.get("updates", "skipped_version",
+                                     default="") or ""
+        except Exception:
+            skipped = ""
+        self._gate = updater.FreshOpenUpdateGate(
+            skipped_version=str(skipped))
+
+    def start(self) -> None:
+        """Fresh open ka ek hi check — dobara kabhi nahi."""
+        if not self._gate.begin_check():
+            return
+
+        def _work():
+            try:
+                from .. import updater
+                info = updater.check_for_update()
+            except Exception:
+                info = None
+            # Sirf rakho, dikhao mat: prompt session se pehle aayega,
+            # late result gate par ruk jayega (running session safe).
+            self._gate.offer(info)
+        threading.Thread(target=_work, daemon=True,
+                         name="nova-update-check").start()
+
+    def prompt_before_session(self) -> None:
+        """Dashboard banne se theek pehle bulaya jata hai. Yahi woh
+        ek lamha hai jahan update prompt aa sakta hai; is ke baad
+        session started hai aur koi popup nahi aayega."""
+        info = self._gate.take_prompt()
+        if info is None:
+            return
+        box, update_btn, _skip_btn = _build_update_dialog(info)
+        box.exec()
+        if box.clickedButton() is not update_btn:
+            # Skip (ya Esc): version yaad kar lo, dobara mat dikhao.
+            self._remember_skip(info)
+            return
+        result = self._apply_with_progress(info)
+        if not isinstance(result, str):
+            self._clear_skip()
+        self._finished(result)
+
+    def _remember_skip(self, info) -> None:
+        version = self._gate.skip(info)
+        try:
+            if self._config is not None:
+                self._config.set("updates", "skipped_version",
+                                 value=version)
+        except Exception:
+            pass  # save na ho to bhi is session mein prompt nahi
+
+    def _clear_skip(self) -> None:
+        try:
+            if self._config is not None:
+                self._config.set("updates", "skipped_version",
+                                 value="")
+        except Exception:
+            pass
+
+    def _apply_with_progress(self, info):
+        """Update download+apply background thread mein, progress
+        dialog ke saath; dashboard is ke baad hi khulta hai taake
+        aadha update chalti session ke neeche na lage."""
+        from .. import updater
+        progress = QProgressDialog(
+            f"Nova {info.version} download / install ho raha hai…\n"
+            "Tumhari settings, memory aur API key mehfooz hain.",
+            None, 0, 0)
+        progress.setWindowTitle("Nova update")
+        progress.setCancelButton(None)
+        progress.setWindowModality(Qt.WindowModality.ApplicationModal)
+        progress.setMinimumDuration(0)
+        progress.show()
+
+        holder: dict = {}
+        loop = QEventLoop()
+
+        def _on_done(result) -> None:
+            holder["result"] = result
+            loop.quit()
+
+        self._done.connect(_on_done)
+
+        def _apply():
+            try:
+                result = updater.download_and_apply(
+                    info, updater.install_dir())
+                self._done.emit(result)
+            except Exception as exc:  # rollback updater ke andar hai
+                self._done.emit(f"Update nahi ho saka: {exc}")
+        threading.Thread(target=_apply, daemon=True,
+                         name="nova-update-apply").start()
+        loop.exec()
+        progress.close()
+        try:
+            self._done.disconnect(_on_done)
+        except Exception:
+            pass
+        return holder.get("result", "Update nahi ho saka.")
+
+    def _finished(self, result) -> None:
+        if isinstance(result, str):
+            QMessageBox.warning(None, "Nova update", result +
+                                "\nPurana version waisa ka waisa hai.")
+            return
+        box = QMessageBox()
+        box.setWindowTitle("Nova updated")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText(f"Nova {result.get('version', '')} lag gaya hai. "
+                    "Tumhari settings aur data mehfooz hain.\n"
+                    "Naya version chalane ke liye Nova restart karna "
+                    "hoga — abhi restart karun?")
+        restart_btn = box.addButton("Restart now",
+                                    QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is restart_btn:
+            import os
+            import sys
+            os.execv(sys.executable,
+                     [sys.executable] + sys.argv)
+
+
 def run_gui() -> int:
     """Entry point: python -m nova.gui.window (or run.py).
 
@@ -2733,11 +3600,30 @@ def run_gui() -> int:
     holder: dict = {}
 
     def _launch_dashboard() -> None:
+        # Fresh-open update prompt: dashboard/session shuru hone se
+        # pehle, screen par. Is ke baad running session mein update
+        # popup kabhi nahi aayega (late check result ruk jata hai).
+        checker = holder.get("update_checker")
+        if checker is not None:
+            try:
+                checker.prompt_before_session()
+            except Exception:
+                pass  # update kabhi Nova ko rok nahi sakta
         window = MainWindow(agent=agent, authenticated=True)
         window.show()
         holder["window"] = window
 
     auth.done.connect(_launch_dashboard)
+    # Auto-update check sirf fresh open (process launch) par, ek
+    # dafa, background mein — auth ke saath saath. Settings mein
+    # updates.auto_check band ho to check nahi hota.
+    try:
+        if agent.config.get("updates", "auto_check", default=True):
+            checker = _UpdateChecker(app, config=agent.config)
+            holder["update_checker"] = checker
+            checker.start()
+    except Exception:
+        pass  # update check kabhi Nova ko rok nahi sakta
     auth.show()
     return app.exec()
 
