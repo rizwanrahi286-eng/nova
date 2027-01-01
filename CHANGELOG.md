@@ -1,5 +1,26 @@
 # Nova Changelog
 
+## v0.32.0 — 2027-01-01 (Day 26 daily upgrade)
+- **Keyword Watch Extension Filter (existing `keyword_watch`
+  plugin extended, 34 plugins / 63 tools+plugins barqarar):**
+  Research verified live — Glean task agents (17 Dec 2026)
+  content triggers filters (sender/subject/channel/project) se
+  narrow hote hain. Nova folder watch har text type scan karti
+  thi; ab 'sirf .txt .md files mein' / 'only .txt, .md files' /
+  'ext:txt,md' se sirf chuni types scan, baaki ignore (parhi hi
+  nahi jati). Baseline/fire/list sab filter ke saath; ignored
+  type mein naya keyword kabhi fire nahi; blocked binary/secret
+  extensions (.exe/.env/.key waghera) plain refusal; single-file
+  watch filter se match na kare to refusal; bina filter purana
+  behaviour. Sirf ginti save, content kabhi nahi; chain Send
+  phir bhi Safety Guard approval.
+- Tests test_keyword_extension_filter 9/9 + keyword/folder
+  regression pass (stale plugin count 33->34 theek).
+  Screenshots day26-keyword-extension-filter.png + -1366.png
+  inspected (v0.32.0, LISTENING, filter saaf).
+- Note: raat wala roka gaya v0.32 kaam is release mein NAHI —
+  ye sirf extension filter hai.
+
 ## v0.31.0 — 2026-12-31 (Day 25, Muhammad order 18:26 PKT)
 - **Home Dashboard (new `home_dashboard` plugin, 34th plugin,
   63 tools+plugins):** local-first home screen khayal apne code

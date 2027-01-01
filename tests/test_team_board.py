@@ -13,7 +13,7 @@ def _session(tmp):
     return {"paths": paths, "config": config}
 
 def test_version():
-    assert __version__ == "0.31.0"
+    assert __version__ == "0.32.0"
 
 def test_seven_cards_seeded_ceo_decision_pending():
     with tempfile.TemporaryDirectory() as tmp:

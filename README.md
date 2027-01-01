@@ -19,6 +19,7 @@ is not touched by this project.
   every step and an honest stop on failure.
 - **Daily engine** — morning brief 08:00, evening summary 19:00, daily
   tasks runner, every run logged.
+- **Keyword Watch Extension Filter (v0.32.0, 2027-01-01)** — folder keyword watch sirf chuni file types par ('sirf .txt .md files mein'), baaki ignore, blocked extensions refused.
 - **Home Dashboard (v0.31.0, 2026-12-31)** — ek nazar home screen: greeting, urgent strip, aaj ka focus, agenda, background activity panel ('home dashboard'); saath Notes Summary + Follow-up Flagger ('notes summary: <notes>') local extractive khulasa aur follow-up lines alag.
 - **7-Agent Team Board (v0.30.0, 2026-12-31)** — CEO/Product/Designer/Developer/Tester/Marketer/Support cards board par, halat + akhri draft, CEO faisla approval gate ke saath ('team dikhao', 'team approve/reject').
 - **Proactive Gate (v0.29.0, 2026-12-31)** — login rundown din mein aik dafa khud, nudge policy quiet/balanced/active user ke control mein (cooldown + duplicate guard), 'nudge mode ...' / 'login rundown on/off'.

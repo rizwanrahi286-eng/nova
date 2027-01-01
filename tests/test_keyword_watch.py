@@ -195,7 +195,7 @@ class KeywordWatchTest(unittest.TestCase):
         self.assertIn("triggers 1", reply)
 
     def test_plugin_contract_and_count_25(self):
-        self.assertEqual(len(PluginRunner().names()), 33)
+        self.assertEqual(len(PluginRunner().names()), 34)
         self.assertIn("keyword_watch", PluginRunner().names())
         self.assertIn("keyword_watch", BUILTIN_NAMES)
         self.assertIn("action bataein", kw.run(

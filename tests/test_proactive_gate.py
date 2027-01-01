@@ -36,7 +36,7 @@ def test_plugin_registered_and_version():
     assert "proactive_gate" in BUILTIN_NAMES
     assert "proactive_gate" in PluginRunner().names()
     assert len(BUILTIN_NAMES) == 34
-    assert __version__ == "0.31.0"
+    assert __version__ == "0.32.0"
 
 
 def test_login_rundown_once_per_day():

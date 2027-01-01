@@ -39,7 +39,7 @@ def test_plugin_registered_and_version():
     assert "morning_rundown" in BUILTIN_NAMES
     assert "morning_rundown" in PluginRunner().names()
     assert len(BUILTIN_NAMES) == 34
-    assert __version__ == "0.31.0"
+    assert __version__ == "0.32.0"
 
 
 def test_quiet_when_nothing_urgent():

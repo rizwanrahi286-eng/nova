@@ -105,7 +105,7 @@ def seed_fallback_trace(agent):
 
 
 def main() -> int:
-    assert __version__ == "0.31.0", __version__
+    assert __version__ == "0.32.0", __version__
     MainWindow._fetch_picks = staticmethod(lambda: list(FALLBACK_PICKS))
     window_mod.VoiceConversation = FakeVoiceConversation
     app = QApplication(sys.argv)

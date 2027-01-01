@@ -38,6 +38,9 @@ Commands (English + Roman Urdu):
   "keyword watch banao: jab folder 'D:\\orders' mein 'urgent'
    aaye to reminder naya urgent order aaya"  (folder mode:
    top-level text files, max 50, secret/binary/bari files skip)
+  "keyword watch banao: jab folder 'D:\\orders' mein 'urgent'
+   aaye sirf .txt .md files mein to reminder ..." (extension
+   filter: sirf chuni file types scan, baaki ignore)
   "keyword watches dikhao" / "keyword watch check"
   "keyword watch 1 pause karo" / resume / delete
   "keyword watch history"
@@ -58,7 +61,8 @@ PLUGIN = {
     "name": "keyword_watch",
     "description": (
         "Nova Keyword Watch: watch a user-chosen text file OR "
-        "folder (top-level text files, max 50) for a "
+        "folder (top-level text files, max 50, optional "
+        "extension filter e.g. sirf .txt .md files) for a "
         "NEW occurrence of a keyword (case-insensitive) and then "
         "surface a reminder, run a Pulse check-in, or run a Task "
         "Chain (its Send still pauses for Safety Guard approval). "
@@ -92,6 +96,53 @@ PLUGIN = {
 }
 
 _MAX_BYTES = 2 * 1024 * 1024
+_BLOCKED_EXTS = {".exe", ".dll", ".bin", ".env", ".key", ".pem",
+                 ".p12", ".crt", ".der", ".com", ".msi", ".bat",
+                 ".cmd", ".ps1", ".sh", ".jar", ".class", ".so",
+                 ".dylib"}
+_EXT_CUE = re.compile(
+    r"(sirf|only|extensions?|ext\s*[:=]|extension\s+filter)"
+    r"\b(.*)$", re.IGNORECASE | re.DOTALL)
+
+
+def parse_extensions(text: str):
+    """(extensions|None, error|None) from plain words:
+    'sirf .txt .md files', 'only .txt, .md files',
+    'extensions .txt .log', 'ext:txt,md'. No cue = no filter
+    (purana behaviour). Blocked/binary/secret extensions plain
+    refusal — filter kabhi secret file khulwane ka rasta nahi."""
+    m = _EXT_CUE.search(text or "")
+    if not m:
+        return None, None
+    tail = re.split(r"\bto\s+(?:reminder|pulse|chain)\b|"
+                    r"\bthen\b", m.group(2),
+                    flags=re.IGNORECASE)[0]
+    found = []
+    for tok in re.findall(r"\.?([A-Za-z0-9]{1,10})\b", tail):
+        ext = "." + tok.lower()
+        # Cue ke baad ke aam alfaaz (files/mein/in) extension nahi.
+        if tok.lower() in ("files", "file", "mein", "in", "aur",
+                           "and", "only", "sirf"):
+            continue
+        if "." + tok.lower() not in tail.lower() and \
+                not re.search(r"ext\s*[:=]", text or "",
+                              re.IGNORECASE):
+            continue  # dot ke baghair sirf ext:txt,md form chalega
+        if ext not in found:
+            found.append(ext)
+    if not found:
+        if m.group(1).lower() in ("sirf", "only"):
+            return None, None  # aam jumla, filter ka irada nahi
+        return None, ("🔎 Extension filter samajh nahi aaya — "
+                      "aise bataein: 'sirf .txt .md files mein'. "
+                      "Watch nahi banaya, guess nahi kiya.")
+    blocked = [e for e in found if e in _BLOCKED_EXTS]
+    if blocked:
+        return None, (f"🔎 {', '.join(blocked)} extension par "
+                      "keyword watch nahi chalta — ye binary/"
+                      "secret type hai. Text extensions chunein "
+                      "jaise .txt .md .log .csv.")
+    return found[:10], None
 _QUOTED = re.compile(r"'([^']+)'|\"([^\"]+)\"")
 
 
@@ -141,7 +192,8 @@ def count_keyword(path_str: str, keyword: str) -> int | None:
 _MAX_FOLDER_FILES = 50
 
 
-def count_keyword_folder(path_str: str, keyword: str):
+def count_keyword_folder(path_str: str, keyword: str,
+                         extensions=None):
     """(total, scanned, skipped) across the folder's top-level
     text files, or None when the folder is missing. Only counts
     are kept — content is never stored. Secret-looking names,
@@ -156,11 +208,15 @@ def count_keyword_folder(path_str: str, keyword: str):
         entries = sorted(folder.iterdir(), key=lambda e: e.name)
     except OSError:
         return None
+    exts = {e.lower() for e in extensions} if extensions else None
     for entry in entries:
-        if scanned + skipped >= _MAX_FOLDER_FILES:
-            skipped += 1
-            continue
         if not entry.is_file():
+            continue
+        if exts is not None and entry.suffix.lower() not in exts:
+            skipped += 1  # filter se bahar — parhi hi nahi jati
+            continue
+        if scanned >= _MAX_FOLDER_FILES:
+            skipped += 1
             continue
         if any(h in entry.name.lower() for h in _et._SECRET_HINTS):
             skipped += 1
@@ -176,7 +232,8 @@ def count_keyword_folder(path_str: str, keyword: str):
 
 def _count_for(w: dict) -> int | None:
     if w.get("scope") == "folder":
-        result = count_keyword_folder(w["path"], w["keyword"])
+        result = count_keyword_folder(w["path"], w["keyword"],
+                                      w.get("extensions"))
         return None if result is None else result[0]
     return count_keyword(w["path"], w["keyword"])
 
@@ -221,6 +278,9 @@ def create_watch(session_memory, text: str,
         return ("🔎 Keyword bohat chhota hai — kam az kam 2 "
                 "harf ka keyword bataein, warna har line par "
                 "fire hoga.")
+    extensions, ext_error = parse_extensions(text)
+    if ext_error:
+        return ext_error
     if any(h in path_str.lower() for h in _et._SECRET_HINTS):
         return ("🔎 Ye path secret jaisa lagta hai — Nova secret "
                 "files kabhi nahi parhti. Koi aam text file "
@@ -229,16 +289,19 @@ def create_watch(session_memory, text: str,
     scope = "folder" if p.is_dir() else "file"
     scanned = skipped = None
     if scope == "folder":
-        result = count_keyword_folder(path_str, keyword)
+        result = count_keyword_folder(path_str, keyword,
+                                      extensions)
         if result is None:
             return (f"🔎 Folder '{p.name}' parha nahi ja saka — "
                     "path check karke dobara bataein.")
         baseline, scanned, skipped = result
         if scanned == 0:
-            return (f"🔎 Folder '{p.name}' mein koi text file "
-                    "nahi mili jo parhi ja sake (secret/binary/"
-                    "bari files skip hoti hain) — keyword watch "
-                    "nahi banaya. Text files wala folder chunein.")
+            filt = (f" {'/'.join(extensions)} filter ke saath"
+                    if extensions else "")
+            return (f"🔎 Folder '{p.name}' mein{filt} koi text "
+                    "file nahi mili jo parhi ja sake (secret/"
+                    "binary/bari/filter se bahar files skip hoti "
+                    "hain) — keyword watch nahi banaya.")
     elif not p.is_file():
         return (f"🔎 '{path_str}' mila nahi — path check karke "
                 "dobara bataein. Nova guess nahi karti.")
@@ -246,6 +309,10 @@ def create_watch(session_memory, text: str,
         return (f"🔎 '{p.name}' 2 MB se bari hai — keyword "
                 "watch chhoti text files ke liye hai. Chhoti "
                 "file chunein.")
+    elif extensions and p.suffix.lower() not in extensions:
+        return (f"🔎 '{p.name}' {'/'.join(extensions)} filter "
+                "se match nahi karti — watch nahi banaya. "
+                "Filter badlein ya wohi type ki file chunein.")
     else:
         baseline = count_keyword(path_str, keyword)
         if baseline is None:
@@ -267,6 +334,7 @@ def create_watch(session_memory, text: str,
         "id": (watches[-1]["id"] + 1) if watches else 1,
         "name": name, "kind": kind, "payload": (payload or "")[:300],
         "path": path_str, "keyword": keyword, "scope": scope,
+        "extensions": extensions,
         "baseline_count": baseline, "enabled": True,
         "created": now.strftime("%Y-%m-%d %H:%M"),
         "last_fired": None, "fires": [],
@@ -282,6 +350,9 @@ def create_watch(session_memory, text: str,
     return (f"🔎 Keyword watch #{record['id']} ban gaya — jab "
             f"{where} mein '{keyword}' naya aaye ga to "
             f"{name} chalega.\n"
+            + (f"Extension filter: sirf "
+               f"{'/'.join(extensions)} files scan hongi, "
+               "baaki types ignore.\n" if extensions else "")
             + (f"Folder mode: sirf top-level text files (max "
                f"{_MAX_FOLDER_FILES}), sub-folders nahi; "
                f"{skipped} file(s) skip hui (secret/binary/"
@@ -320,7 +391,9 @@ def list_text(session_memory=None) -> str:
             f"#{w['id']} [{state}] '{w['keyword']}' in "
             f"{_label(w)} → {w['name']} · "
             f"baseline: {w['baseline_count']} · "
-            f"fires: {len(w['fires'])}")
+            f"fires: {len(w['fires'])}"
+            + (f" · sirf {'/'.join(w['extensions'])}"
+               if w.get("extensions") else ""))
     return "\n".join(lines)
 
 
