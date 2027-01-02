@@ -203,7 +203,7 @@ class TemplateAutomationsTest(unittest.TestCase):
             "tax=1")
         self.assertIn("Template 'invoice' v1 (run #1)", reply)
         self.assertEqual(ta.load_automations(self.sm), [])
-        self.assertEqual(len(PluginRunner().names()), 33)
+        self.assertEqual(len(PluginRunner().names()), 35)
         self.assertIn("template_automations",
                       PluginRunner().names())
 

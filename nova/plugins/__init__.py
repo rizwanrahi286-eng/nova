@@ -23,7 +23,7 @@ passes in; plugins read shared pieces from it:
 Plugins are discovered from this package (task_memory, agent_team,
 daily_engine, first_run_greeting, planner, security_reviewer,
 video_editing, marketing_agent, seo_specialist, proactive_pulse, smart_memory, context_engine, wake_word, safety_guard, computer_control, wave_flow, task_chains, routines, chain_templates, event_triggers, memory_profile,
-template_automations, run_report, keyword_watch, agent_inbox, routine_suggestions, front_activation, evidence_guard, morning_rundown, persona_hub, trace_view, proactive_gate, home_dashboard). Nothing is registered
+template_automations, run_report, keyword_watch, agent_inbox, routine_suggestions, front_activation, evidence_guard, morning_rundown, persona_hub, trace_view, proactive_gate, home_dashboard, hotword_dsp). Nothing is registered
 by hand — a new file in this package with a PLUGIN dict is picked up.
 """
 
@@ -37,13 +37,13 @@ from . import (agent_team, awareness, computer_control, context_engine, daily_en
                safety_guard, seo_specialist, smart_memory,
                task_memory, video_editing, wake_word, wave_flow, task_chains, routines,
                chain_templates, event_triggers, memory_profile, template_automations,
-               run_report, keyword_watch, agent_inbox, routine_suggestions, front_activation, evidence_guard, morning_rundown, persona_hub, trace_view, proactive_gate, home_dashboard)
+               run_report, keyword_watch, agent_inbox, routine_suggestions, front_activation, evidence_guard, morning_rundown, persona_hub, trace_view, proactive_gate, home_dashboard, hotword_dsp)
 
 _BUILTINS = (task_memory, agent_team, awareness, computer_control, daily_engine, first_run_greeting,
              planner, security_reviewer, video_editing, marketing_agent,
              seo_specialist, proactive_pulse, smart_memory, context_engine,
              wake_word, safety_guard, wave_flow, task_chains, routines, chain_templates, event_triggers, memory_profile, template_automations,
-               run_report, keyword_watch, agent_inbox, routine_suggestions, front_activation, evidence_guard, morning_rundown, persona_hub, trace_view, proactive_gate, home_dashboard)
+               run_report, keyword_watch, agent_inbox, routine_suggestions, front_activation, evidence_guard, morning_rundown, persona_hub, trace_view, proactive_gate, home_dashboard, hotword_dsp)
 
 __all__ = ["PluginRunner", "BUILTIN_NAMES"]
 

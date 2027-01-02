@@ -630,6 +630,45 @@ class Agent:
             return self.plugins.run(
                 "evidence_guard", {"action": "status"},
                 session_memory=self.session_memory())
+        # DSP Hotword (Day 27, 2027-01-02): on-device 'Hey Nova'
+        # detection core controls. 'hotword' phrases only, taake
+        # purani wake-word routing se takrao na ho.
+        if "hotword" in low or "dsp wake" in low:
+            import re as _re_hw
+            if any(w in low for w in ("hotword plan", "model plan",
+                                      "model kaise banega")):
+                return self.plugins.run(
+                    "hotword_dsp", {"action": "plan"},
+                    session_memory=self.session_memory())
+            _m = _re_hw.search(r"hotword\s+threshold\s+([0-9.]+)", low)
+            if _m:
+                return self.plugins.run(
+                    "hotword_dsp",
+                    {"action": "set_threshold", "value": _m.group(1)},
+                    session_memory=self.session_memory())
+            _m = _re_hw.search(r"hotword\s+model\s+(?:lagao|set)\s+(.+)$", text, _re_hw.IGNORECASE)
+            if _m:
+                return self.plugins.run(
+                    "hotword_dsp",
+                    {"action": "set_model", "value": _m.group(1).strip()},
+                    session_memory=self.session_memory())
+            _m = _re_hw.search(r"hotword\s+test\s+(.+)$", low)
+            if _m:
+                return self.plugins.run(
+                    "hotword_dsp",
+                    {"action": "test_score", "value": _m.group(1)},
+                    session_memory=self.session_memory())
+            if any(w in low for w in ("hotword off", "hotword band")):
+                return self.plugins.run(
+                    "hotword_dsp", {"action": "off"},
+                    session_memory=self.session_memory())
+            if any(w in low for w in ("hotword on", "hotword chalu")):
+                return self.plugins.run(
+                    "hotword_dsp", {"action": "on"},
+                    session_memory=self.session_memory())
+            return self.plugins.run(
+                "hotword_dsp", {"action": "status"},
+                session_memory=self.session_memory())
         # Front Activation (Day 18, 2026-12-29; Muhammad
         # 2026-12-27 order): background tray presence + "Hey
         # Nova" brings the dashboard to the front from any app.

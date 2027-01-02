@@ -1,5 +1,25 @@
 # Nova Changelog
 
+## v0.33.0 — 2027-01-02 (Day 27 daily upgrade)
+- **DSP Hotword Engine (new `hotword_dsp` plugin, 35th plugin,
+  64 tools+plugins):** Research verified live — openWakeWord
+  (Apache-2.0) mainstream on-device wake: 16 kHz/80 ms frames,
+  0-1 score, custom phrase synthetic Piper speech + near-miss
+  negatives se train, target <0.5 galat jagna/hour. Nova ka apna
+  detection core: threshold 0.30-0.90 tunable, 2 lagataar frames
+  spike guard, 2s refractory (aik 'Hey Nova' aik dafa), model
+  .onnx/.tflite validation (secret path/bari file refused),
+  opt-in OFF default, sirf scores — audio kabhi save/log/send
+  nahi. Commands: 'hotword status/on/off/threshold 0.6/model
+  lagao <path>/test 0.2 0.8 0.9/plan' (apna model banane ka pura
+  recipe). Honest: engine (pip install openwakeword) + trained
+  hey_nova model lagne tak DSP listening active nahi — 'Hey
+  Nova' transcript wake (Day 4/18) waise hi chalta hai, status
+  sach batata hai. Kisi aur ka public 'Hey Nova' model bundle
+  nahi kiya.
+- Tests test_hotword_dsp 9/9 + regression (stale counts 35).
+  Screenshots day27-dsp-hotword.png + -1366.png inspected.
+
 ## v0.32.0 — 2027-01-01 (Day 26 daily upgrade)
 - **Keyword Watch Extension Filter (existing `keyword_watch`
   plugin extended, 34 plugins / 63 tools+plugins barqarar):**

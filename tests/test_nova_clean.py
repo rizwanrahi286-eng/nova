@@ -138,8 +138,8 @@ class TestTools(unittest.TestCase):
         # the 5 ECC-port plugins landed 2026-12-05).
         self.assertEqual(len(self.registry.names()), 29)
         from nova.plugins import BUILTIN_NAMES
-        self.assertEqual(len(BUILTIN_NAMES), 34)
-        self.assertEqual(len(self.registry.names()) + len(BUILTIN_NAMES), 63)
+        self.assertEqual(len(BUILTIN_NAMES), 35)
+        self.assertEqual(len(self.registry.names()) + len(BUILTIN_NAMES), 64)
 
     def test_unknown_tool(self):
         self.assertIn("No tool named",
@@ -343,7 +343,7 @@ class TestPlugins(unittest.TestCase):
         runner = PluginRunner()
         self.assertEqual(runner.names(),
                          ["agent_inbox", "agent_team", "awareness", "chain_templates", "computer_control", "context_engine", "daily_engine", "event_triggers", "evidence_guard", "first_run_greeting",
-                          "front_activation", "home_dashboard", "keyword_watch", "marketing_agent", "memory_profile", "morning_rundown", "persona_hub", "planner", "proactive_gate", "proactive_pulse", "routine_suggestions", "routines", "run_report",
+                          "front_activation", "home_dashboard", "hotword_dsp", "keyword_watch", "marketing_agent", "memory_profile", "morning_rundown", "persona_hub", "planner", "proactive_gate", "proactive_pulse", "routine_suggestions", "routines", "run_report",
                           "safety_guard",
                           "security_reviewer",
                           "seo_specialist", "smart_memory", "task_chains", "task_memory", "template_automations", "trace_view",

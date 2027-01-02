@@ -14,7 +14,7 @@ def _session(tmp):
     return {"paths": paths, "config": config}
 
 def test_version():
-    assert __version__ == "0.32.0"
+    assert __version__ == "0.33.0"
 
 def test_greeting_by_time():
     assert hd.greeting(datetime(2026, 12, 31, 8)) == "Subah bakhair"

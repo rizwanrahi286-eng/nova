@@ -41,8 +41,8 @@ class KeywordExtensionFilterTest(unittest.TestCase):
             "urgent order aaya", now=NOW)
 
     def test_version_and_counts(self):
-        self.assertEqual(__version__, "0.32.0")
-        self.assertEqual(len(BUILTIN_NAMES), 34)
+        self.assertEqual(__version__, "0.33.0")
+        self.assertEqual(len(BUILTIN_NAMES), 35)
 
     def test_filter_baseline_ignores_other_types(self):
         reply = self.create()

@@ -123,7 +123,7 @@ class KeywordFolderWatchTest(unittest.TestCase):
             f"folder watch banao: jab folder '{self.folder}' "
             "mein 'urgent' aaye to reminder naya order")
         self.assertIn("Keyword watch #1 ban gaya", reply)
-        self.assertEqual(len(BUILTIN_NAMES), 34)
+        self.assertEqual(len(BUILTIN_NAMES), 35)
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ is not touched by this project.
   every step and an honest stop on failure.
 - **Daily engine** — morning brief 08:00, evening summary 19:00, daily
   tasks runner, every run logged.
+- **DSP Hotword Engine (v0.33.0, 2027-01-02)** — on-device 'Hey Nova' detection core (openWakeWord-ready): tunable threshold, 2-frame spike guard, 2s refractory, model file management, opt-in privacy (scores only, audio kabhi save nahi), 'hotword status/plan'. Engine+trained model lagne tak transcript wake chalta hai — status sach batata hai.
 - **Keyword Watch Extension Filter (v0.32.0, 2027-01-01)** — folder keyword watch sirf chuni file types par ('sirf .txt .md files mein'), baaki ignore, blocked extensions refused.
 - **Home Dashboard (v0.31.0, 2026-12-31)** — ek nazar home screen: greeting, urgent strip, aaj ka focus, agenda, background activity panel ('home dashboard'); saath Notes Summary + Follow-up Flagger ('notes summary: <notes>') local extractive khulasa aur follow-up lines alag.
 - **7-Agent Team Board (v0.30.0, 2026-12-31)** — CEO/Product/Designer/Developer/Tester/Marketer/Support cards board par, halat + akhri draft, CEO faisla approval gate ke saath ('team dikhao', 'team approve/reject').

@@ -76,7 +76,7 @@ class EvidenceGuardTest(unittest.TestCase):
 
     def test_plugin_registered_count(self):
         self.assertIn("evidence_guard", BUILTIN_NAMES)
-        self.assertEqual(len(BUILTIN_NAMES), 34)
+        self.assertEqual(len(BUILTIN_NAMES), 35)
 
 
 if __name__ == "__main__":

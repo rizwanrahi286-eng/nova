@@ -115,7 +115,7 @@ class EventTriggersTest(unittest.TestCase):
 
     def test_plugin_registered(self):
         self.assertIn("event_triggers", PluginRunner().names())
-        self.assertEqual(len(PluginRunner().names()), 34)
+        self.assertEqual(len(PluginRunner().names()), 35)
 
 
 if __name__ == "__main__":

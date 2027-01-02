@@ -32,7 +32,7 @@ def test_plugin_registered_and_version():
     assert "trace_view" in BUILTIN_NAMES
     assert "trace_view" in PluginRunner().names()
     assert len(BUILTIN_NAMES) == 34
-    assert __version__ == "0.32.0"
+    assert __version__ == "0.33.0"
 
 
 def test_trace_records_steps_and_evidence():

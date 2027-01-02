@@ -234,7 +234,7 @@ class RunReportTest(unittest.TestCase):
                              session_memory=self.sm))
 
     def test_plugin_count_24(self):
-        self.assertEqual(len(PluginRunner().names()), 34)
+        self.assertEqual(len(PluginRunner().names()), 35)
         self.assertIn("run_report", PluginRunner().names())
         self.assertIn("run_report", BUILTIN_NAMES)
 
